@@ -88,11 +88,11 @@
                   "$type": "NINA.Astrometry.InputCoordinates, NINA.Astrometry",
                   "RAHours": 7,
                   "RAMinutes": 59,
-                  "RASeconds": 5.64,
+                  "RASeconds": 5.84,
                   "NegativeDec": false,
                   "DecDegrees": 15,
                   "DecMinutes": 23,
-                  "DecSeconds": 28.35
+                  "DecSeconds": 29.24
                 }
               },
               "ExposureInfoListExpanded": false,
@@ -186,11 +186,11 @@
                             "$type": "NINA.Astrometry.InputCoordinates, NINA.Astrometry",
                             "RAHours": 7,
                             "RAMinutes": 59,
-                            "RASeconds": 5.64,
+                            "RASeconds": 5.84,
                             "NegativeDec": false,
                             "DecDegrees": 15,
                             "DecMinutes": 23,
-                            "DecSeconds": 28.35
+                            "DecSeconds": 29.24
                           },
                           "Parent": {
                             "$ref": "18"
