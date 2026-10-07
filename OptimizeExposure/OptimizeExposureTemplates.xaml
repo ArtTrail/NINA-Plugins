@@ -8,26 +8,32 @@
     <DataTemplate DataType="{x:Type local:OptimizeExposureInstruction}">
         <nina:SequenceBlockView>
             <nina:SequenceBlockView.SequenceItemContent>
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock VerticalAlignment="Center" Text="Target peak" />
-                    <TextBox MinWidth="40" Margin="5,0,0,0" VerticalAlignment="Center" TextAlignment="Right"
-                             Text="{Binding TargetFullWellPercent, UpdateSourceTrigger=PropertyChanged}" />
-                    <TextBlock VerticalAlignment="Center" Text="% full well" Margin="2,0,0,0" />
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock VerticalAlignment="Center" Text="Target peak" />
+                        <TextBox MinWidth="40" Margin="5,0,0,0" VerticalAlignment="Center" TextAlignment="Right"
+                                 Text="{Binding TargetFullWellPercent, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBlock VerticalAlignment="Center" Text="% full well" Margin="2,0,0,0" />
 
-                    <TextBlock VerticalAlignment="Center" Text="Test exp (s, 0=auto)" Margin="16,0,0,0" />
-                    <TextBox MinWidth="40" Margin="5,0,0,0" VerticalAlignment="Center" TextAlignment="Right"
-                             Text="{Binding TestExposureSeconds, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBlock VerticalAlignment="Center" Text="Seed exp (s, 0=imaging)" Margin="16,0,0,0" />
+                        <TextBox MinWidth="40" Margin="5,0,0,0" VerticalAlignment="Center" TextAlignment="Right"
+                                 Text="{Binding SeedExposureSeconds, UpdateSourceTrigger=PropertyChanged}" />
 
-                    <TextBlock VerticalAlignment="Center" Text="Max passes" Margin="16,0,0,0" />
-                    <TextBox MinWidth="30" Margin="5,0,0,0" VerticalAlignment="Center" TextAlignment="Right"
-                             Text="{Binding MaxIterations, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBlock VerticalAlignment="Center" Text="Max passes" Margin="16,0,0,0" />
+                        <TextBox MinWidth="30" Margin="5,0,0,0" VerticalAlignment="Center" TextAlignment="Right"
+                                 Text="{Binding MaxIterations, UpdateSourceTrigger=PropertyChanged}" />
 
-                    <TextBlock VerticalAlignment="Center" Text="Exp range (s)" Margin="16,0,0,0" />
-                    <TextBox MinWidth="35" Margin="5,0,0,0" VerticalAlignment="Center" TextAlignment="Right"
-                             Text="{Binding MinExposureSeconds, UpdateSourceTrigger=PropertyChanged}" />
-                    <TextBlock VerticalAlignment="Center" Text="to" Margin="3,0,0,0" />
-                    <TextBox MinWidth="40" Margin="3,0,0,0" VerticalAlignment="Center" TextAlignment="Right"
-                             Text="{Binding MaxExposureSeconds, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBlock VerticalAlignment="Center" Text="Exp range (s)" Margin="16,0,0,0" />
+                        <TextBox MinWidth="35" Margin="5,0,0,0" VerticalAlignment="Center" TextAlignment="Right"
+                                 Text="{Binding MinExposureSeconds, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBlock VerticalAlignment="Center" Text="to" Margin="3,0,0,0" />
+                        <TextBox MinWidth="40" Margin="3,0,0,0" VerticalAlignment="Center" TextAlignment="Right"
+                                 Text="{Binding MaxExposureSeconds, UpdateSourceTrigger=PropertyChanged}" />
+                    </StackPanel>
+
+                    <!--  Persistent result / failure readout from the last run.  -->
+                    <TextBlock Margin="0,4,0,0" Opacity="0.85" TextWrapping="Wrap"
+                               Text="{Binding LastResult}" />
                 </StackPanel>
             </nina:SequenceBlockView.SequenceItemContent>
         </nina:SequenceBlockView>

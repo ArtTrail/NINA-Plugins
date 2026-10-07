@@ -36,11 +36,15 @@ namespace ArtTrail.OptimizeExposure {
     /// FluxLab's FitsPhotometry.Core, and sets the sibling Smart Exposure's exposure time so the
     /// target's peak sits at a chosen fraction of full well (default 50%). Iterates until converged.
     ///
+    /// Robust by design: it NEVER fails the sequence. On any error, or if it cannot converge within
+    /// the user-defined max passes, it sets the imaging exposure to the (user-defined) seed and
+    /// advances. The outcome is shown on the instruction and written to the log.
+    ///
     /// Photometry runs on the SAME in-memory pixels that were plate-solved (so the pixel coordinate
     /// frames match); the test frame is saved to a temp FITS only to read EGAIN/BITPIX from its header.
     /// </summary>
     [ExportMetadata("Name", "Optimize Exposure for Photometry")]
-    [ExportMetadata("Description", "Takes a test frame, locates the target by plate solve, and sets the imaging exposure so the target peaks at a chosen % of full well (default 50%).")]
+    [ExportMetadata("Description", "Takes a test frame, locates the target by plate solve, and sets the imaging exposure so the target peaks at a chosen % of full well (default 50%). Falls back to the seed exposure on failure.")]
     [ExportMetadata("Icon", "PuzzlePieceSVG")]
     [ExportMetadata("Category", "Photometry")]
     [Export(typeof(ISequenceItem))]
@@ -74,37 +78,53 @@ namespace ArtTrail.OptimizeExposure {
         /// keeping headroom from saturation (better seeing raises the peak).</summary>
         [JsonProperty] public double TargetFullWellPercent { get; set; } = 50;
 
-        /// <summary>Seed test exposure (seconds). 0 = use the imaging block's current exposure.</summary>
-        [JsonProperty] public double TestExposureSeconds { get; set; } = 0;
+        /// <summary>User-defined seed test exposure (seconds): the starting point for optimization
+        /// AND the value the sequence falls back to on failure. 0 = use the imaging block's current
+        /// exposure as the seed.</summary>
+        [JsonProperty] public double SeedExposureSeconds { get; set; } = 0;
 
-        /// <summary>Safety cap on the number of measure-and-adjust passes.</summary>
+        /// <summary>Max measure-and-adjust passes before falling back to the seed.</summary>
         [JsonProperty] public int MaxIterations { get; set; } = 6;
 
         [JsonProperty] public double MinExposureSeconds { get; set; } = 0.1;
         [JsonProperty] public double MaxExposureSeconds { get; set; } = 120;
 
-        public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
-            var smartExposure = FindSiblingSmartExposure()
-                ?? throw new Exception("Optimize Exposure: no Smart Exposure found in this target block to optimize.");
-            var takeExposure = smartExposure.GetTakeExposure()
-                ?? throw new Exception("Optimize Exposure: the Smart Exposure has no Take Exposure to set.");
-            var targetCoords = FindTargetCoordinates()
-                ?? throw new Exception("Optimize Exposure: no target coordinates found (this must live inside a Deep Sky Object / target container).");
+        // Runtime-only readout of the last run's outcome (not persisted).
+        private string lastResult = "";
+        public string LastResult { get => lastResult; private set { lastResult = value; RaisePropertyChanged(); } }
 
-            // Match the imaging configuration so the test frame is representative.
+        public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
+            var smartExposure = FindSiblingSmartExposure();
+            var takeExposure = smartExposure?.GetTakeExposure();
+            if (takeExposure == null) {
+                Finish(progress, "No Smart Exposure found in this target block to optimize.");
+                return;   // nothing to set; advance anyway
+            }
+
+            double seed = SeedExposureSeconds > 0
+                ? SeedExposureSeconds
+                : (takeExposure.ExposureTime > 0 ? takeExposure.ExposureTime : 5.0);
+            seed = Math.Clamp(seed, MinExposureSeconds, MaxExposureSeconds);
+
+            var targetCoords = FindTargetCoordinates();
+            if (targetCoords == null) {
+                takeExposure.ExposureTime = seed;
+                Finish(progress, $"No target coordinates (needs a Deep Sky Object container) -- used seed {seed:F2}s.");
+                return;
+            }
+
             int gain = takeExposure.Gain;
             int offset = takeExposure.Offset;
             var binning = takeExposure.Binning ?? new BinningMode(1, 1);
-            var filter = smartExposure.GetSwitchFilter()?.Filter;
+            var filter = smartExposure!.GetSwitchFilter()?.Filter;
 
-            double exp = TestExposureSeconds > 0
-                ? TestExposureSeconds
-                : (takeExposure.ExposureTime > 0 ? takeExposure.ExposureTime : 5.0);
-
+            double exp = seed;
             double targetFrac = Math.Clamp(TargetFullWellPercent, 1, 95) / 100.0;
-            const double deadband = 0.05;   // +/- 5% of full well
+            const double deadband = 0.05;
             double achievedFrac = double.NaN;
+            double? resultExp = null;
             bool converged = false;
+            string? lastError = null;
 
             var tempDir = Path.Combine(Path.GetTempPath(), "NINA_OptimizeExposure");
             Directory.CreateDirectory(tempDir);
@@ -114,128 +134,139 @@ namespace ArtTrail.OptimizeExposure {
                 token.ThrowIfCancellationRequested();
                 progress?.Report(new ApplicationStatus { Status = $"Test exposure {exp:F2}s (pass {iter + 1}/{maxIter})", Source = Name });
 
-                // --- capture a test frame -------------------------------------------------------
-                var capture = new CaptureSequence {
-                    ExposureTime = exp,
-                    ImageType = CaptureSequence.ImageTypes.SNAPSHOT,
-                    Gain = gain,
-                    Offset = offset,
-                    Binning = binning,
-                    FilterType = filter,
-                    TotalExposureCount = 1
-                };
-                var exposureData = await imagingMediator.CaptureImage(capture, token, progress);
-                var imageData = await exposureData.ToImageData(progress, token);
-                int w = imageData.Properties.Width, h = imageData.Properties.Height;
-                var flat = imageData.Data.FlatArray;
-                var pixels = new float[flat.Length];
-                for (int i = 0; i < flat.Length; i++) { pixels[i] = flat[i]; }
+                try {
+                    // --- capture a test frame ---------------------------------------------------
+                    var capture = new CaptureSequence {
+                        ExposureTime = exp,
+                        ImageType = CaptureSequence.ImageTypes.SNAPSHOT,
+                        Gain = gain,
+                        Offset = offset,
+                        Binning = binning,
+                        FilterType = filter,
+                        TotalExposureCount = 1
+                    };
+                    var exposureData = await imagingMediator.CaptureImage(capture, token, progress);
+                    var imageData = await exposureData.ToImageData(progress, token);
+                    int w = imageData.Properties.Width, h = imageData.Properties.Height;
+                    var flat = imageData.Data.FlatArray;
+                    var pixels = new float[flat.Length];
+                    for (int i = 0; i < flat.Length; i++) { pixels[i] = flat[i]; }
 
-                // --- plate solve the held image -------------------------------------------------
-                var psSettings = profileService.ActiveProfile.PlateSolveSettings;
-                var plateSolver = plateSolverFactory.GetPlateSolver(psSettings);
-                var blindSolver = plateSolverFactory.GetBlindSolver(psSettings);
-                var imageSolver = plateSolverFactory.GetImageSolver(plateSolver, blindSolver);
-                var parameter = new PlateSolveParameter {
-                    Coordinates = targetCoords,
-                    FocalLength = profileService.ActiveProfile.TelescopeSettings.FocalLength,
-                    PixelSize = profileService.ActiveProfile.CameraSettings.PixelSize,
-                    Binning = (short)binning.X,
-                    SearchRadius = psSettings.SearchRadius,
-                    Regions = psSettings.Regions,
-                    DownSampleFactor = psSettings.DownSampleFactor,
-                    MaxObjects = psSettings.MaxObjects,
-                    BlindFailoverEnabled = psSettings.BlindFailoverEnabled
-                };
-                var solve = await imageSolver.Solve(imageData, parameter, progress, token);
-                if (solve == null || !solve.Success) {
-                    throw new Exception("Optimize Exposure: plate solve of the test frame failed.");
+                    // --- plate solve the held image ---------------------------------------------
+                    var psSettings = profileService.ActiveProfile.PlateSolveSettings;
+                    var plateSolver = plateSolverFactory.GetPlateSolver(psSettings);
+                    var blindSolver = plateSolverFactory.GetBlindSolver(psSettings);
+                    var imageSolver = plateSolverFactory.GetImageSolver(plateSolver, blindSolver);
+                    var parameter = new PlateSolveParameter {
+                        Coordinates = targetCoords,
+                        FocalLength = profileService.ActiveProfile.TelescopeSettings.FocalLength,
+                        PixelSize = profileService.ActiveProfile.CameraSettings.PixelSize,
+                        Binning = (short)binning.X,
+                        SearchRadius = psSettings.SearchRadius,
+                        Regions = psSettings.Regions,
+                        DownSampleFactor = psSettings.DownSampleFactor,
+                        MaxObjects = psSettings.MaxObjects,
+                        BlindFailoverEnabled = psSettings.BlindFailoverEnabled
+                    };
+                    var solve = await imageSolver.Solve(imageData, parameter, progress, token);
+                    if (solve == null || !solve.Success) { throw new Exception("plate solve failed"); }
+
+                    var pt = targetCoords.XYProjection(
+                        solve.Coordinates, new Point(w / 2.0, h / 2.0),
+                        solve.Pixscale, solve.Pixscale,
+                        360 - solve.PositionAngle, Coordinates.ProjectionType.Gnomonic);
+                    double px = solve.Flipped ? (w - pt.X) : pt.X;
+                    double py = pt.Y;
+
+                    // --- temp FITS -> header (EGAIN/BITPIX) -------------------------------------
+                    var fsi = new FileSaveInfo {
+                        FilePath = tempDir,
+                        FilePattern = "optexp_" + DateTime.UtcNow.Ticks,
+                        FileType = FileTypeEnum.FITS
+                    };
+                    string fitsPath = await imageData.SaveToDisk(fsi, token, true);
+                    var header = FitsHeader.Read(fitsPath);
+
+                    var profile = new CoreCameraProfile();
+                    CameraProfileResolver.ResolveAduScale(profile, header, pixels);
+                    CameraProfileResolver.ResolveGain(profile, header);
+                    CameraProfileResolver.ResolveFullWell(profile, header);
+                    TryDelete(fitsPath);
+
+                    if (profile.GainEPerAdu is not double gainE || gainE <= 0) { throw new Exception("no EGAIN in frame header"); }
+                    if (profile.FullWellElectrons is not double fwE || fwE <= 0) { throw new Exception("full well unknown (missing BITPIX/gain)"); }
+
+                    // --- measure the target -----------------------------------------------------
+                    var centroid = StarCentroid.TryCentroid(pixels, w, h, px, py, profile.GainEPerAdu, peakSearchRadius: 15);
+                    if (centroid is not StarCentroid.Result cen) { throw new Exception("no star found at the target position"); }
+                    var aperture = new ApertureGeometry(cen.CenterX, cen.CenterY, cen.Radius, cen.AnnulusInner, cen.AnnulusOuter).Normalized();
+
+                    var analysis = PhotometryEngine.Analyze(pixels, w, h, header, aperture, profile);
+                    if (analysis == null || analysis.PeakElectrons is not double peakE) { throw new Exception("photometry failed"); }
+
+                    double divisor = profile.AduScale is > 0 ? profile.AduScale.Value : 1.0;
+                    double skyE = (analysis.Aperture.SkyMedian / divisor) * gainE;
+                    achievedFrac = peakE / fwE;
+                    lastError = null;
+
+                    progress?.Report(new ApplicationStatus {
+                        Status = $"Peak {achievedFrac * 100:F0}% of full well ({peakE:N0} e-) at {exp:F2}s",
+                        Source = Name
+                    });
+
+                    if (Math.Abs(achievedFrac - targetFrac) <= deadband) {
+                        resultExp = exp; converged = true; break;
+                    }
+
+                    double targetPeakE = targetFrac * fwE;
+                    double denom = peakE - skyE;
+                    double scale = denom > 0 ? (targetPeakE - skyE) / denom : 4.0;
+                    scale = Math.Clamp(scale, 0.05, 20.0);
+                    double nextExp = Math.Clamp(exp * scale, MinExposureSeconds, MaxExposureSeconds);
+
+                    if (Math.Abs(nextExp - exp) < 1e-3) {
+                        // Hit the exposure clamp -- this is the best achievable, not a failure.
+                        resultExp = exp; break;
+                    }
+                    exp = nextExp;
+                } catch (OperationCanceledException) {
+                    throw;   // honor sequence cancellation
+                } catch (Exception ex) {
+                    lastError = ex.Message;
+                    progress?.Report(new ApplicationStatus { Status = $"Pass {iter + 1} failed: {ex.Message}", Source = Name });
+                    // retry on the next pass; if we run out, we fall back to the seed below
                 }
-
-                // target RA/Dec -> pixel (handle flip)
-                var pt = targetCoords.XYProjection(
-                    solve.Coordinates, new Point(w / 2.0, h / 2.0),
-                    solve.Pixscale, solve.Pixscale,
-                    360 - solve.PositionAngle, Coordinates.ProjectionType.Gnomonic);
-                double sx = solve.Flipped ? (w - pt.X) : pt.X;
-                double sy = pt.Y;
-
-                // --- save a temp FITS, read its header (EGAIN/BITPIX) ---------------------------
-                var fsi = new FileSaveInfo {
-                    FilePath = tempDir,
-                    FilePattern = "optexp_" + DateTime.UtcNow.Ticks,
-                    FileType = FileTypeEnum.FITS
-                };
-                string fitsPath = await imageData.SaveToDisk(fsi, token, true);
-                var header = FitsHeader.Read(fitsPath);
-
-                var profile = new CoreCameraProfile();
-                CameraProfileResolver.ResolveAduScale(profile, header, pixels);
-                CameraProfileResolver.ResolveGain(profile, header);
-                CameraProfileResolver.ResolveFullWell(profile, header);
-                TryDelete(fitsPath);
-
-                if (profile.GainEPerAdu is not double gainE || gainE <= 0) {
-                    throw new Exception("Optimize Exposure: no EGAIN in the frame header -- can't convert to electrons. Check that NINA writes EGAIN for this camera.");
-                }
-                if (profile.FullWellElectrons is not double fwE || fwE <= 0) {
-                    throw new Exception("Optimize Exposure: could not determine full well (missing BITPIX/gain).");
-                }
-
-                // --- measure the target star ----------------------------------------------------
-                // Wider peak-search window: a plate-solve/catalogue seed has a larger error budget.
-                var centroid = StarCentroid.TryCentroid(pixels, w, h, sx, sy, profile.GainEPerAdu, peakSearchRadius: 15);
-                if (centroid is not StarCentroid.Result cen) {
-                    throw new Exception("Optimize Exposure: no star found at the target position in the test frame.");
-                }
-                var aperture = new ApertureGeometry(cen.CenterX, cen.CenterY, cen.Radius, cen.AnnulusInner, cen.AnnulusOuter).Normalized();
-
-                var result = PhotometryEngine.Analyze(pixels, w, h, header, aperture, profile);
-                if (result == null || result.PeakElectrons is not double peakE) {
-                    throw new Exception("Optimize Exposure: photometry failed on the test frame.");
-                }
-
-                double divisor = profile.AduScale is > 0 ? profile.AduScale.Value : 1.0;
-                double skyE = (result.Aperture.SkyMedian / divisor) * gainE;
-                achievedFrac = peakE / fwE;
-
-                progress?.Report(new ApplicationStatus {
-                    Status = $"Peak {achievedFrac * 100:F0}% of full well ({peakE:N0} e-) at {exp:F2}s",
-                    Source = Name
-                });
-
-                if (Math.Abs(achievedFrac - targetFrac) <= deadband) {
-                    converged = true;
-                    break;
-                }
-
-                // --- compute the next exposure for the target peak ------------------------------
-                double targetPeakE = targetFrac * fwE;
-                double denom = peakE - skyE;
-                double scale = denom > 0 ? (targetPeakE - skyE) / denom : 4.0; // undetected -> go longer
-                scale = Math.Clamp(scale, 0.05, 20.0);
-                double nextExp = Math.Clamp(exp * scale, MinExposureSeconds, MaxExposureSeconds);
-
-                if (Math.Abs(nextExp - exp) < 1e-3) {
-                    // Hit a clamp (too faint for max, or too bright for min) -- can't improve further.
-                    break;
-                }
-                exp = nextExp;
             }
 
-            takeExposure.ExposureTime = exp;
+            // --- apply the result (never throws; always advances) ------------------------------
+            string outcome;
+            if (resultExp is double good) {
+                takeExposure.ExposureTime = good;
+                outcome = converged
+                    ? $"Converged: set {good:F2}s (peak ~{achievedFrac * 100:F0}% full well)."
+                    : $"Best achievable (clamped): set {good:F2}s (peak ~{achievedFrac * 100:F0}% full well).";
+            } else {
+                takeExposure.ExposureTime = seed;
+                outcome = lastError != null
+                    ? $"Failed after {maxIter} passes ({lastError}) -- used seed {seed:F2}s."
+                    : $"Did not converge in {maxIter} passes -- used seed {seed:F2}s.";
+            }
+            Finish(progress, outcome);
+        }
 
-            string msg = double.IsNaN(achievedFrac)
-                ? $"Set imaging exposure to {exp:F2}s."
-                : converged
-                    ? $"Converged: set imaging exposure to {exp:F2}s (peak ~{achievedFrac * 100:F0}% full well)."
-                    : $"Did not fully converge; set imaging exposure to {exp:F2}s (last peak ~{achievedFrac * 100:F0}% full well).";
-            Logger.Info("OptimizeExposure: " + msg);
-            progress?.Report(new ApplicationStatus { Status = msg, Source = Name });
+        private void Finish(IProgress<ApplicationStatus>? progress, string outcome) {
+            Logger.Info("OptimizeExposure: " + outcome);
+            SetResult(outcome);
+            progress?.Report(new ApplicationStatus { Status = outcome, Source = Name });
+        }
+
+        private void SetResult(string text) {
+            var disp = Application.Current?.Dispatcher;
+            if (disp != null && !disp.CheckAccess()) { disp.BeginInvoke((Action)(() => LastResult = text)); } else { LastResult = text; }
         }
 
         // ── Sequence-tree helpers ────────────────────────────────────────────────────────────────
-        private SmartExposure FindSiblingSmartExposure() {
+        private SmartExposure? FindSiblingSmartExposure() {
             var parent = Parent;
             if (parent == null) { return null; }
             var siblings = parent.Items;
@@ -245,16 +276,16 @@ namespace ArtTrail.OptimizeExposure {
             if (se != null) { return se; }
 
             var target = RetrieveTargetContainer(parent);
-            ISequenceContainer scope = (ISequenceContainer)target ?? ItemUtility.GetRootContainer(parent);
+            ISequenceContainer? scope = (ISequenceContainer?)target ?? ItemUtility.GetRootContainer(parent);
             return scope == null ? null : FindDescendant<SmartExposure>(scope);
         }
 
-        private IDeepSkyObjectContainer RetrieveTargetContainer(ISequenceContainer p)
+        private IDeepSkyObjectContainer? RetrieveTargetContainer(ISequenceContainer? p)
             => p == null ? null : (p as IDeepSkyObjectContainer) ?? RetrieveTargetContainer(p.Parent);
 
-        private static T FindDescendant<T>(ISequenceContainer c) where T : class {
+        private static T? FindDescendant<T>(ISequenceContainer c) where T : class {
             foreach (var item in c.Items) {
-                if (item is T hit) { return hit; }          // SmartExposure IS a container -> check before recursing
+                if (item is T hit) { return hit; }
                 if (item is ISequenceContainer child) {
                     var found = FindDescendant<T>(child);
                     if (found != null) { return found; }
@@ -263,7 +294,7 @@ namespace ArtTrail.OptimizeExposure {
             return null;
         }
 
-        private Coordinates FindTargetCoordinates() {
+        private Coordinates? FindTargetCoordinates() {
             var dso = RetrieveTargetContainer(Parent);
             return dso?.Target?.InputCoordinates?.Coordinates;
         }
@@ -277,7 +308,7 @@ namespace ArtTrail.OptimizeExposure {
                 filterWheelMediator, telescopeMediator, plateSolverFactory);
             clone.CopyMetaData(this);
             clone.TargetFullWellPercent = TargetFullWellPercent;
-            clone.TestExposureSeconds = TestExposureSeconds;
+            clone.SeedExposureSeconds = SeedExposureSeconds;
             clone.MaxIterations = MaxIterations;
             clone.MinExposureSeconds = MinExposureSeconds;
             clone.MaxExposureSeconds = MaxExposureSeconds;
