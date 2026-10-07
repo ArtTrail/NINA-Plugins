@@ -1,0 +1,68 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- ==== Build target: NINA 3.2 / .NET 8 ==== -->
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <OutputType>Library</OutputType>
+    <RootNamespace>ArtTrail.PandoraTargets</RootNamespace>
+    <AssemblyName>PandoraTargets</AssemblyName>
+    <UseWPF>true</UseWPF>
+    <ImportWindowsDesktopTargets>true</ImportWindowsDesktopTargets>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <!-- Only our own plugin DLL is deployed; NINA supplies its own assemblies at runtime. -->
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+
+  <!-- ==== Plugin identity + manifest metadata (read by NINA's PluginBase) ==== -->
+  <PropertyGroup>
+    <PluginId>a7e4c1b2-3f56-4d89-b012-9c7e5a1f2d84</PluginId>
+    <Version>1.0.0.0</Version>
+    <AssemblyVersion>$(Version)</AssemblyVersion>
+    <FileVersion>$(Version)</FileVersion>
+    <Title>Pandora Targets</Title>
+    <Product>$(Title)</Product>
+    <Company>ArtTrail</Company>
+    <Authors>ArtTrail</Authors>
+    <Description>Pick a Pandora exoplanet target from a fixed dropdown; shows RA/Dec and NINA's altitude chart and builds a ready-to-run transit imaging block in the Advanced Sequencer.</Description>
+    <Copyright>Copyright © 2026</Copyright>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="NINA.Plugin" Version="3.2.0.9001" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.InteropServices.GuidAttribute">
+      <_Parameter1>$(PluginId)</_Parameter1>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Runtime.InteropServices.ComVisibleAttribute">
+      <_Parameter1>false</_Parameter1>
+    </AssemblyAttribute>
+    <!-- NINA requires MinimumApplicationVersion; the rest are optional manifest fields. -->
+    <AssemblyMetadata Include="MinimumApplicationVersion" Value="3.2.0.9001" />
+    <AssemblyMetadata Include="License" Value="MPL-2.0" />
+    <AssemblyMetadata Include="LicenseURL" Value="https://www.mozilla.org/en-US/MPL/2.0/" />
+    <AssemblyMetadata Include="Repository" Value="" />
+    <AssemblyMetadata Include="Homepage" Value="" />
+    <AssemblyMetadata Include="Tags" Value="exoplanet,transit,photometry,Pandora" />
+    <AssemblyMetadata Include="LongDescription" Value="Companion to the Pandora exoplanet transit programme. Select one of 21 fixed targets from a dropdown; the container shows RA/Dec plus NINA's built-in nighttime altitude chart and generates the standard per-target block (Switch Filter R, Slew and Center, Run Autofocus, then a 1-hour Loop for Time Span of 50s LIGHT exposures with Synchronize Dome)." />
+  </ItemGroup>
+
+  <!-- ==== Deploy the built DLL to the AstroProcessing PC's NINA plugins folder.
+       Skipped automatically when the X: share is offline so a disconnected build still succeeds. ==== -->
+  <Target Name="DeployToNina" AfterTargets="Build"
+          Condition="Exists('X:\Users\AstroProcessingPC\AppData\Local\NINA\Plugins\3.0.0')">
+    <MakeDir Directories="X:\Users\AstroProcessingPC\AppData\Local\NINA\Plugins\3.0.0\$(AssemblyName)" />
+    <!-- WarnAndContinue: if NINA is running it holds the old DLL locked; don't fail the build,
+         just warn. Close NINA and rebuild to actually deploy the new version. -->
+    <Copy SourceFiles="$(TargetPath)"
+          DestinationFolder="X:\Users\AstroProcessingPC\AppData\Local\NINA\Plugins\3.0.0\$(AssemblyName)"
+          Retries="0"
+          ContinueOnError="WarnAndContinue" />
+    <Message Importance="high" Text="Deploy attempted: $(TargetFileName) -> NINA Plugins\3.0.0\$(AssemblyName) (a warning above means NINA was open and holds the DLL — close it and rebuild)" />
+  </Target>
+
+</Project>
