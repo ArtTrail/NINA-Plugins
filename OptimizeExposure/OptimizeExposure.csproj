@@ -1,0 +1,76 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- ==== Build target: NINA 3.2 / .NET 8 ==== -->
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <OutputType>Library</OutputType>
+    <RootNamespace>ArtTrail.OptimizeExposure</RootNamespace>
+    <AssemblyName>OptimizeExposure</AssemblyName>
+    <UseWPF>true</UseWPF>
+    <ImportWindowsDesktopTargets>true</ImportWindowsDesktopTargets>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <!-- Ship only our own DLL + FitsPhotometry.Core; NINA supplies its own assemblies. -->
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+
+  <!-- ==== Plugin identity + manifest metadata ==== -->
+  <PropertyGroup>
+    <PluginId>e9b3a7c2-1f84-4d56-a0e3-7c2b9f6d4a18</PluginId>
+    <Version>1.0.0.0</Version>
+    <AssemblyVersion>$(Version)</AssemblyVersion>
+    <FileVersion>$(Version)</FileVersion>
+    <Title>Optimize Exposure for Photometry</Title>
+    <Product>$(Title)</Product>
+    <Company>ArtTrail</Company>
+    <Authors>ArtTrail</Authors>
+    <Description>An Advanced Sequencer instruction that takes a test frame, measures the target star with FluxLab's photometry engine, and sets the imaging exposure so the target peaks at a chosen fraction of full well (default 50%) for best photometric SNR without saturation.</Description>
+    <Copyright>Copyright © 2026</Copyright>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="NINA.Plugin" Version="3.2.0.9001" />
+  </ItemGroup>
+
+  <!-- FluxLab's photometry engine (net8.0, zero deps). Ship its DLL alongside the plugin. -->
+  <ItemGroup>
+    <ProjectReference Include="C:\Users\Art\Documents\Claude Workspace\FluxLab\Version 2.2.2\FitsPhotometry.Core\FitsPhotometry.Core.csproj">
+      <Private>true</Private>
+    </ProjectReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.InteropServices.GuidAttribute">
+      <_Parameter1>$(PluginId)</_Parameter1>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Runtime.InteropServices.ComVisibleAttribute">
+      <_Parameter1>false</_Parameter1>
+    </AssemblyAttribute>
+    <AssemblyMetadata Include="MinimumApplicationVersion" Value="3.2.0.9001" />
+    <AssemblyMetadata Include="License" Value="MPL-2.0" />
+    <AssemblyMetadata Include="LicenseURL" Value="https://www.mozilla.org/en-US/MPL/2.0/" />
+    <AssemblyMetadata Include="Repository" Value="" />
+    <AssemblyMetadata Include="Homepage" Value="" />
+    <AssemblyMetadata Include="Tags" Value="photometry,exposure,exoplanet,autoexposure" />
+    <AssemblyMetadata Include="LongDescription" Value="Adds an 'Optimize Exposure for Photometry' instruction. At run time it captures a test frame, plate-solves to locate the target by its coordinates, measures the star with FluxLab's FitsPhotometry.Core, and sets the sibling Smart Exposure's exposure time so the target star's peak sits at a tunable fraction of full well (default 50%) - maximizing photometric SNR while keeping safe headroom from saturation. Iterates until converged, with a safety cap. Intended to run once in a target's preparation block." />
+  </ItemGroup>
+
+  <!-- ==== Deploy BOTH the plugin DLL and FitsPhotometry.Core.dll to NINA's plugins folder.
+       WarnAndContinue so a running NINA (which locks the DLLs) doesn't fail the build. ==== -->
+  <Target Name="DeployToNina" AfterTargets="Build"
+          Condition="Exists('X:\Users\AstroProcessingPC\AppData\Local\NINA\Plugins\3.0.0')">
+    <MakeDir Directories="X:\Users\AstroProcessingPC\AppData\Local\NINA\Plugins\3.0.0\$(AssemblyName)" />
+    <ItemGroup>
+      <_DeployFiles Include="$(TargetPath)" />
+      <_DeployFiles Include="$(TargetDir)FitsPhotometry.Core.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_DeployFiles)"
+          DestinationFolder="X:\Users\AstroProcessingPC\AppData\Local\NINA\Plugins\3.0.0\$(AssemblyName)"
+          Retries="0"
+          ContinueOnError="WarnAndContinue" />
+    <Message Importance="high" Text="Deploy attempted: $(AssemblyName).dll + FitsPhotometry.Core.dll -> NINA Plugins\3.0.0\$(AssemblyName)" />
+  </Target>
+
+</Project>

@@ -48,3 +48,27 @@ running it uses each Time Span's live *Remaining* and skips completed items, so 
 - **Target framework:** NINA 3.2 / .NET 8 (`NINA.Plugin` 3.2.0.9001)
 - **Build:** `dotnet build SequenceTimeEstimate/SequenceTimeEstimate.csproj -c Release`
 - **Use:** after install + a NINA restart, enable the **Sequence ETA** panel in the Imaging tab.
+
+---
+
+## OptimizeExposure
+
+Adds an Advanced Sequencer instruction — **"Optimize Exposure for Photometry"** — meant to run
+once in a target's **preparation** block (after Slew & Center). At run time it:
+
+1. Takes a short **test frame** (matching the imaging block's filter/gain/binning),
+2. **Plate-solves** it (NINA's configured solver) and locates the target by its coordinates,
+3. Measures the star with **FluxLab's `FitsPhotometry.Core`**,
+4. Sets the sibling **Smart Exposure's** exposure so the target's **peak sits at a chosen % of
+   full well** (default 50% — best photometric SNR with safe headroom from saturation),
+5. Iterates until converged (safety cap), then hands off to imaging.
+
+The photometry runs on the same in-memory pixels that were plate-solved; the test frame is saved to
+a temp FITS only to read **EGAIN** (e⁻/ADU) and BITPIX from its header. Requires a camera that writes
+EGAIN (ASI cameras do). Ships `FitsPhotometry.Core.dll` alongside the plugin DLL.
+
+- **Target framework:** NINA 3.2 / .NET 8 (`NINA.Plugin` 3.2.0.9001)
+- **Reference:** FluxLab `FitsPhotometry.Core` (net8.0, zero deps)
+- **Build:** `dotnet build OptimizeExposure/OptimizeExposure.csproj -c Release`
+- **Editable:** target % full well, seed test exposure (0 = use the imaging exposure), max passes,
+  min/max exposure clamps.

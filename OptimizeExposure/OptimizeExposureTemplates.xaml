@@ -1,0 +1,36 @@
+<ResourceDictionary
+    x:Class="ArtTrail.OptimizeExposure.OptimizeExposureTemplates"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="clr-namespace:ArtTrail.OptimizeExposure"
+    xmlns:nina="clr-namespace:NINA.View.Sequencer;assembly=NINA.Sequencer">
+
+    <DataTemplate DataType="{x:Type local:OptimizeExposureInstruction}">
+        <nina:SequenceBlockView>
+            <nina:SequenceBlockView.SequenceItemContent>
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock VerticalAlignment="Center" Text="Target peak" />
+                    <TextBox MinWidth="40" Margin="5,0,0,0" VerticalAlignment="Center" TextAlignment="Right"
+                             Text="{Binding TargetFullWellPercent, UpdateSourceTrigger=PropertyChanged}" />
+                    <TextBlock VerticalAlignment="Center" Text="% full well" Margin="2,0,0,0" />
+
+                    <TextBlock VerticalAlignment="Center" Text="Test exp (s, 0=auto)" Margin="16,0,0,0" />
+                    <TextBox MinWidth="40" Margin="5,0,0,0" VerticalAlignment="Center" TextAlignment="Right"
+                             Text="{Binding TestExposureSeconds, UpdateSourceTrigger=PropertyChanged}" />
+
+                    <TextBlock VerticalAlignment="Center" Text="Max passes" Margin="16,0,0,0" />
+                    <TextBox MinWidth="30" Margin="5,0,0,0" VerticalAlignment="Center" TextAlignment="Right"
+                             Text="{Binding MaxIterations, UpdateSourceTrigger=PropertyChanged}" />
+
+                    <TextBlock VerticalAlignment="Center" Text="Exp range (s)" Margin="16,0,0,0" />
+                    <TextBox MinWidth="35" Margin="5,0,0,0" VerticalAlignment="Center" TextAlignment="Right"
+                             Text="{Binding MinExposureSeconds, UpdateSourceTrigger=PropertyChanged}" />
+                    <TextBlock VerticalAlignment="Center" Text="to" Margin="3,0,0,0" />
+                    <TextBox MinWidth="40" Margin="3,0,0,0" VerticalAlignment="Center" TextAlignment="Right"
+                             Text="{Binding MaxExposureSeconds, UpdateSourceTrigger=PropertyChanged}" />
+                </StackPanel>
+            </nina:SequenceBlockView.SequenceItemContent>
+        </nina:SequenceBlockView>
+    </DataTemplate>
+
+</ResourceDictionary>
