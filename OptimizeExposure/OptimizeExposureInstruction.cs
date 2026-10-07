@@ -1,10 +1,14 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Collections.Generic;
 using System.ComponentModel.Composition;
+using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Newtonsoft.Json;
 using NINA.Astrometry;
 using NINA.Core.Enum;
@@ -38,13 +42,14 @@ namespace ArtTrail.OptimizeExposure {
     ///
     /// Robust by design: it NEVER fails the sequence. On any error, or if it cannot converge within
     /// the user-defined max passes, it sets the imaging exposure to the (user-defined) seed and
-    /// advances. The outcome is shown on the instruction and written to the log.
+    /// advances. After a successful measurement it saves an annotated confirmation PNG (target
+    /// circled, with name / exposure / total electrons) so the user can verify the right star.
     ///
     /// Photometry runs on the SAME in-memory pixels that were plate-solved (so the pixel coordinate
     /// frames match); the test frame is saved to a temp FITS only to read EGAIN/BITPIX from its header.
     /// </summary>
     [ExportMetadata("Name", "Optimize Exposure for Photometry")]
-    [ExportMetadata("Description", "Takes a test frame, locates the target by plate solve, and sets the imaging exposure so the target peaks at a chosen % of full well (default 50%). Falls back to the seed exposure on failure.")]
+    [ExportMetadata("Description", "Takes a test frame, locates the target by plate solve, and sets the imaging exposure so the target peaks at a chosen % of full well (default 50%). Saves an annotated confirmation image; falls back to the seed exposure on failure.")]
     [ExportMetadata("Icon", "PuzzlePieceSVG")]
     [ExportMetadata("Category", "Photometry")]
     [Export(typeof(ISequenceItem))]
@@ -74,13 +79,11 @@ namespace ArtTrail.OptimizeExposure {
             this.plateSolverFactory = plateSolverFactory;
         }
 
-        /// <summary>Target peak signal, as a percentage of full well. ~50% maximizes SNR while
-        /// keeping headroom from saturation (better seeing raises the peak).</summary>
+        /// <summary>Target peak signal, as a percentage of full well (~50% = best SNR with headroom).</summary>
         [JsonProperty] public double TargetFullWellPercent { get; set; } = 50;
 
-        /// <summary>User-defined seed test exposure (seconds): the starting point for optimization
-        /// AND the value the sequence falls back to on failure. 0 = use the imaging block's current
-        /// exposure as the seed.</summary>
+        /// <summary>User-defined seed test exposure (seconds): the starting point AND the fallback.
+        /// 0 = use the imaging block's current exposure as the seed.</summary>
         [JsonProperty] public double SeedExposureSeconds { get; set; } = 0;
 
         /// <summary>Max measure-and-adjust passes before falling back to the seed.</summary>
@@ -88,6 +91,12 @@ namespace ArtTrail.OptimizeExposure {
 
         [JsonProperty] public double MinExposureSeconds { get; set; } = 0.1;
         [JsonProperty] public double MaxExposureSeconds { get; set; } = 120;
+
+        /// <summary>Save an annotated confirmation PNG after a successful measurement.</summary>
+        [JsonProperty] public bool SaveConfirmationImage { get; set; } = true;
+
+        /// <summary>Folder for the confirmation PNGs. Blank = Documents\OptimizeExposure.</summary>
+        [JsonProperty] public string OutputFolder { get; set; } = "";
 
         // Runtime-only readout of the last run's outcome (not persisted).
         private string lastResult = "";
@@ -98,7 +107,7 @@ namespace ArtTrail.OptimizeExposure {
             var takeExposure = smartExposure?.GetTakeExposure();
             if (takeExposure == null) {
                 Finish(progress, "No Smart Exposure found in this target block to optimize.");
-                return;   // nothing to set; advance anyway
+                return;
             }
 
             double seed = SeedExposureSeconds > 0
@@ -106,7 +115,10 @@ namespace ArtTrail.OptimizeExposure {
                 : (takeExposure.ExposureTime > 0 ? takeExposure.ExposureTime : 5.0);
             seed = Math.Clamp(seed, MinExposureSeconds, MaxExposureSeconds);
 
-            var targetCoords = FindTargetCoordinates();
+            var dso = RetrieveTargetContainer(Parent);
+            var targetCoords = dso?.Target?.InputCoordinates?.Coordinates;
+            string targetName = dso?.Target?.TargetName ?? "target";
+            if (string.IsNullOrWhiteSpace(targetName)) { targetName = "target"; }
             if (targetCoords == null) {
                 takeExposure.ExposureTime = seed;
                 Finish(progress, $"No target coordinates (needs a Deep Sky Object container) -- used seed {seed:F2}s.");
@@ -126,6 +138,11 @@ namespace ArtTrail.OptimizeExposure {
             bool converged = false;
             string? lastError = null;
 
+            // Captured data from the latest successful measurement, for the confirmation image.
+            float[]? finalPixels = null; int finalW = 0, finalH = 0;
+            double finalCx = 0, finalCy = 0, finalRadius = 0;
+            double? finalElectrons = null;
+
             var tempDir = Path.Combine(Path.GetTempPath(), "NINA_OptimizeExposure");
             Directory.CreateDirectory(tempDir);
 
@@ -135,7 +152,6 @@ namespace ArtTrail.OptimizeExposure {
                 progress?.Report(new ApplicationStatus { Status = $"Test exposure {exp:F2}s (pass {iter + 1}/{maxIter})", Source = Name });
 
                 try {
-                    // --- capture a test frame ---------------------------------------------------
                     var capture = new CaptureSequence {
                         ExposureTime = exp,
                         ImageType = CaptureSequence.ImageTypes.SNAPSHOT,
@@ -152,7 +168,6 @@ namespace ArtTrail.OptimizeExposure {
                     var pixels = new float[flat.Length];
                     for (int i = 0; i < flat.Length; i++) { pixels[i] = flat[i]; }
 
-                    // --- plate solve the held image ---------------------------------------------
                     var psSettings = profileService.ActiveProfile.PlateSolveSettings;
                     var plateSolver = plateSolverFactory.GetPlateSolver(psSettings);
                     var blindSolver = plateSolverFactory.GetBlindSolver(psSettings);
@@ -178,7 +193,6 @@ namespace ArtTrail.OptimizeExposure {
                     double px = solve.Flipped ? (w - pt.X) : pt.X;
                     double py = pt.Y;
 
-                    // --- temp FITS -> header (EGAIN/BITPIX) -------------------------------------
                     var fsi = new FileSaveInfo {
                         FilePath = tempDir,
                         FilePattern = "optexp_" + DateTime.UtcNow.Ticks,
@@ -196,7 +210,6 @@ namespace ArtTrail.OptimizeExposure {
                     if (profile.GainEPerAdu is not double gainE || gainE <= 0) { throw new Exception("no EGAIN in frame header"); }
                     if (profile.FullWellElectrons is not double fwE || fwE <= 0) { throw new Exception("full well unknown (missing BITPIX/gain)"); }
 
-                    // --- measure the target -----------------------------------------------------
                     var centroid = StarCentroid.TryCentroid(pixels, w, h, px, py, profile.GainEPerAdu, peakSearchRadius: 15);
                     if (centroid is not StarCentroid.Result cen) { throw new Exception("no star found at the target position"); }
                     var aperture = new ApertureGeometry(cen.CenterX, cen.CenterY, cen.Radius, cen.AnnulusInner, cen.AnnulusOuter).Normalized();
@@ -208,6 +221,11 @@ namespace ArtTrail.OptimizeExposure {
                     double skyE = (analysis.Aperture.SkyMedian / divisor) * gainE;
                     achievedFrac = peakE / fwE;
                     lastError = null;
+
+                    // Remember this (successful) measurement for the confirmation image.
+                    finalPixels = pixels; finalW = w; finalH = h;
+                    finalCx = cen.CenterX; finalCy = cen.CenterY; finalRadius = cen.Radius;
+                    finalElectrons = analysis.Electrons;
 
                     progress?.Report(new ApplicationStatus {
                         Status = $"Peak {achievedFrac * 100:F0}% of full well ({peakE:N0} e-) at {exp:F2}s",
@@ -225,26 +243,33 @@ namespace ArtTrail.OptimizeExposure {
                     double nextExp = Math.Clamp(exp * scale, MinExposureSeconds, MaxExposureSeconds);
 
                     if (Math.Abs(nextExp - exp) < 1e-3) {
-                        // Hit the exposure clamp -- this is the best achievable, not a failure.
-                        resultExp = exp; break;
+                        resultExp = exp; break;   // hit the exposure clamp -> best achievable
                     }
                     exp = nextExp;
                 } catch (OperationCanceledException) {
-                    throw;   // honor sequence cancellation
+                    throw;
                 } catch (Exception ex) {
                     lastError = ex.Message;
                     progress?.Report(new ApplicationStatus { Status = $"Pass {iter + 1} failed: {ex.Message}", Source = Name });
-                    // retry on the next pass; if we run out, we fall back to the seed below
                 }
             }
 
-            // --- apply the result (never throws; always advances) ------------------------------
             string outcome;
             if (resultExp is double good) {
                 takeExposure.ExposureTime = good;
                 outcome = converged
                     ? $"Converged: set {good:F2}s (peak ~{achievedFrac * 100:F0}% full well)."
                     : $"Best achievable (clamped): set {good:F2}s (peak ~{achievedFrac * 100:F0}% full well).";
+
+                if (SaveConfirmationImage && finalPixels != null) {
+                    try {
+                        string png = SaveConfirmation(finalPixels, finalW, finalH, finalCx, finalCy, finalRadius, targetName, good, finalElectrons);
+                        outcome += $"  Saved {png}";
+                    } catch (Exception ex) {
+                        Logger.Error("OptimizeExposure: confirmation image failed -- " + ex.Message);
+                        outcome += "  (confirmation image failed -- see log)";
+                    }
+                }
             } else {
                 takeExposure.ExposureTime = seed;
                 outcome = lastError != null
@@ -252,6 +277,86 @@ namespace ArtTrail.OptimizeExposure {
                     : $"Did not converge in {maxIter} passes -- used seed {seed:F2}s.";
             }
             Finish(progress, outcome);
+        }
+
+        // ── Annotated confirmation image ─────────────────────────────────────────────────────────
+        private string SaveConfirmation(float[] pixels, int w, int h, double cx, double cy, double apRadius,
+                                        string? targetName, double exposure, double? electrons) {
+            // Display stretch: 1st / 99.5th percentile from a subsample.
+            int n = pixels.Length;
+            int stepPx = Math.Max(1, n / 50000);
+            var sample = new List<float>(n / stepPx + 1);
+            for (int i = 0; i < n; i += stepPx) { float v = pixels[i]; if (float.IsFinite(v)) { sample.Add(v); } }
+            sample.Sort();
+            double lo = sample.Count > 0 ? sample[(int)(sample.Count * 0.01)] : 0;
+            double hi = sample.Count > 0 ? sample[Math.Min(sample.Count - 1, (int)(sample.Count * 0.995))] : lo + 1;
+            if (hi <= lo) { hi = lo + 1; }
+            double invRange = 255.0 / (hi - lo);
+
+            var gray = new byte[n];
+            for (int i = 0; i < n; i++) {
+                double t = (pixels[i] - lo) * invRange;
+                gray[i] = t <= 0 ? (byte)0 : (t >= 255 ? (byte)255 : (byte)t);
+            }
+
+            const int maxDim = 1400;
+            double scale = Math.Min(1.0, (double)maxDim / Math.Max(w, h));
+            int ow = Math.Max(1, (int)Math.Round(w * scale));
+            int oh = Math.Max(1, (int)Math.Round(h * scale));
+
+            string folder = string.IsNullOrWhiteSpace(OutputFolder)
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "OptimizeExposure")
+                : OutputFolder;
+            Directory.CreateDirectory(folder);
+            string safeName = string.Concat((targetName ?? "target").Split(Path.GetInvalidFileNameChars()));
+            if (string.IsNullOrWhiteSpace(safeName)) { safeName = "target"; }
+            string path = Path.Combine(folder, $"{safeName}_{DateTime.Now:yyyyMMdd_HHmmss}.png");
+
+            var disp = Application.Current?.Dispatcher
+                ?? throw new Exception("no UI dispatcher available to render the confirmation image");
+
+            disp.Invoke(() => {
+                var src = BitmapSource.Create(w, h, 96, 96, PixelFormats.Gray8, null, gray, w);
+                var dv = new DrawingVisual();
+                using (var dc = dv.RenderOpen()) {
+                    dc.DrawImage(src, new Rect(0, 0, ow, oh));
+
+                    double mx = cx * scale, my = cy * scale;
+                    double mr = Math.Max(apRadius * scale, 10);
+                    var markerBrush = new SolidColorBrush(Color.FromRgb(60, 255, 90));
+                    var ring = new Pen(markerBrush, 2);
+                    dc.DrawEllipse(null, ring, new Point(mx, my), mr, mr);
+                    var tick = new Pen(markerBrush, 1.5);
+                    dc.DrawLine(tick, new Point(mx - mr - 6, my), new Point(mx - mr + 2, my));
+                    dc.DrawLine(tick, new Point(mx + mr - 2, my), new Point(mx + mr + 6, my));
+                    dc.DrawLine(tick, new Point(mx, my - mr - 6), new Point(mx, my - mr + 2));
+                    dc.DrawLine(tick, new Point(mx, my + mr - 2), new Point(mx, my + mr + 6));
+
+                    var lines = new List<string> {
+                        targetName ?? "target",
+                        $"Exposure: {exposure:F2} s",
+                        electrons is double e ? $"Total: {e:N0} e-" : "Total: n/a"
+                    };
+                    double y = 8;
+                    foreach (var ln in lines) {
+                        var ft = new FormattedText(ln, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                            new Typeface("Segoe UI"), 18, Brushes.White, 1.0);
+                        dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(150, 0, 0, 0)), null,
+                            new Rect(6, y - 2, ft.Width + 10, ft.Height + 2));
+                        dc.DrawText(ft, new Point(10, y));
+                        y += ft.Height + 4;
+                    }
+                }
+                var rtb = new RenderTargetBitmap(ow, oh, 96, 96, PixelFormats.Pbgra32);
+                rtb.Render(dv);
+                var enc = new PngBitmapEncoder();
+                enc.Frames.Add(BitmapFrame.Create(rtb));
+                using var outFs = new FileStream(path, FileMode.Create, FileAccess.Write);
+                enc.Save(outFs);
+            });
+
+            Logger.Info($"OptimizeExposure: saved confirmation image {path}");
+            return path;
         }
 
         private void Finish(IProgress<ApplicationStatus>? progress, string outcome) {
@@ -294,11 +399,6 @@ namespace ArtTrail.OptimizeExposure {
             return null;
         }
 
-        private Coordinates? FindTargetCoordinates() {
-            var dso = RetrieveTargetContainer(Parent);
-            return dso?.Target?.InputCoordinates?.Coordinates;
-        }
-
         private static void TryDelete(string path) {
             try { if (File.Exists(path)) { File.Delete(path); } } catch { }
         }
@@ -312,6 +412,8 @@ namespace ArtTrail.OptimizeExposure {
             clone.MaxIterations = MaxIterations;
             clone.MinExposureSeconds = MinExposureSeconds;
             clone.MaxExposureSeconds = MaxExposureSeconds;
+            clone.SaveConfirmationImage = SaveConfirmationImage;
+            clone.OutputFolder = OutputFolder;
             return clone;
         }
 

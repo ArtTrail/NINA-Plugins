@@ -31,6 +31,15 @@
                                  Text="{Binding MaxExposureSeconds, UpdateSourceTrigger=PropertyChanged}" />
                     </StackPanel>
 
+                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                        <CheckBox VerticalAlignment="Center" Content="Save confirmation PNG"
+                                  IsChecked="{Binding SaveConfirmationImage}" />
+                        <TextBlock VerticalAlignment="Center" Margin="16,0,0,0"
+                                   Text="Folder (blank = Documents\OptimizeExposure)" />
+                        <TextBox MinWidth="180" Margin="5,0,0,0" VerticalAlignment="Center"
+                                 Text="{Binding OutputFolder, UpdateSourceTrigger=PropertyChanged}" />
+                    </StackPanel>
+
                     <!--  Persistent result / failure readout from the last run.  -->
                     <TextBlock Margin="0,4,0,0" Opacity="0.85" TextWrapping="Wrap"
                                Text="{Binding LastResult}" />
