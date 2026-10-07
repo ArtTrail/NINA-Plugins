@@ -47,7 +47,7 @@
                             Text="RA" />
                         <TextBlock
                             VerticalAlignment="Center"
-                            Text="{Binding Target.InputCoordinates.Coordinates.RAString}" />
+                            Text="{Binding RaText}" />
                         <TextBlock
                             Margin="16,0,4,0"
                             VerticalAlignment="Center"
@@ -55,7 +55,7 @@
                             Text="Dec" />
                         <TextBlock
                             VerticalAlignment="Center"
-                            Text="{Binding Target.InputCoordinates.Coordinates.DecString}" />
+                            Text="{Binding DecText}" />
                     </StackPanel>
 
                     <!--  Row 1: NINA's built-in altitude chart (twilight shading, Now line, transit, moon)  -->

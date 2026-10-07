@@ -69,6 +69,24 @@ namespace ArtTrail.PandoraTargets {
         /// <summary>The fixed Pandora target list that backs the dropdown.</summary>
         public IReadOnlyList<PandoraTarget> Targets => PandoraTargetCatalog.Targets;
 
+        /// <summary>RA of the selected target formatted to 0.01s precision. NINA's own
+        /// Coordinates.RAString only shows whole seconds, which is too coarse for photometry.</summary>
+        public string RaText {
+            get {
+                var ic = Target?.InputCoordinates;
+                return ic == null ? "" : $"{ic.RAHours:00}:{ic.RAMinutes:00}:{ic.RASeconds:00.00}";
+            }
+        }
+
+        /// <summary>Dec of the selected target formatted to 0.1 arcsec precision.</summary>
+        public string DecText {
+            get {
+                var ic = Target?.InputCoordinates;
+                if (ic == null) return "";
+                return $"{(ic.NegativeDec ? "-" : "+")}{ic.DecDegrees:00}:{ic.DecMinutes:00}:{ic.DecSeconds:00.0}";
+            }
+        }
+
         /// <summary>
         /// The currently selected dropdown target. Setting it pushes the host-star name and
         /// J2000 coordinates into the inherited <see cref="DeepSkyObjectContainer.Target"/>,
@@ -86,6 +104,8 @@ namespace ArtTrail.PandoraTargets {
                     Name = value.PlanetName;
                 }
                 RaisePropertyChanged();
+                RaisePropertyChanged(nameof(RaText));
+                RaisePropertyChanged(nameof(DecText));
             }
         }
 

@@ -1,0 +1,58 @@
+<ResourceDictionary
+    x:Class="ArtTrail.SequenceTimeEstimate.Dockables.SequenceEtaTemplates"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="clr-namespace:ArtTrail.SequenceTimeEstimate.Dockables">
+
+    <!--  The dockable's view is keyed by the fully-qualified VM type name + "_Dockable".  -->
+    <DataTemplate x:Key="ArtTrail.SequenceTimeEstimate.Dockables.SequenceEtaDockable_Dockable">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="10">
+
+                <!--  Headline estimate  -->
+                <TextBlock Text="{Binding StateText}" FontSize="12" Opacity="0.7" />
+                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                    <TextBlock Text="Finish" VerticalAlignment="Bottom" Opacity="0.7" Margin="0,0,8,2" />
+                    <TextBlock Text="{Binding FinishText}" FontSize="24" FontWeight="SemiBold" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                    <TextBlock Text="Remaining" VerticalAlignment="Bottom" Opacity="0.7" Margin="0,0,8,1" />
+                    <TextBlock Text="{Binding RemainingText}" FontSize="16" />
+                </StackPanel>
+                <TextBlock Text="{Binding CurrentText}" Margin="0,4,0,0" Opacity="0.8" TextWrapping="Wrap" />
+
+                <Separator Margin="0,10,0,8" />
+
+                <!--  Tunable overhead  -->
+                <TextBlock Text="Per-step overhead (seconds)" Opacity="0.7" Margin="0,0,0,4" />
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="60" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Autofocus" VerticalAlignment="Center" Margin="0,2" />
+                    <TextBox Grid.Row="0" Grid.Column="1" Margin="0,2" TextAlignment="Right"
+                             Text="{Binding AutofocusSeconds, UpdateSourceTrigger=PropertyChanged}" />
+
+                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Slew &amp; Center" VerticalAlignment="Center" Margin="0,2" />
+                    <TextBox Grid.Row="1" Grid.Column="1" Margin="0,2" TextAlignment="Right"
+                             Text="{Binding SlewCenterSeconds, UpdateSourceTrigger=PropertyChanged}" />
+
+                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Filter change" VerticalAlignment="Center" Margin="0,2" />
+                    <TextBox Grid.Row="2" Grid.Column="1" Margin="0,2" TextAlignment="Right"
+                             Text="{Binding FilterChangeSeconds, UpdateSourceTrigger=PropertyChanged}" />
+                </Grid>
+
+                <TextBlock Margin="0,8,0,0" FontSize="11" Opacity="0.55" TextWrapping="Wrap"
+                           Text="Best-effort estimate. Loop-for-Time-Span blocks and fixed-count exposures are summed; autofocus / plate-solve / meridian-flip times vary, so treat the finish time as approximate." />
+            </StackPanel>
+        </ScrollViewer>
+    </DataTemplate>
+
+</ResourceDictionary>
