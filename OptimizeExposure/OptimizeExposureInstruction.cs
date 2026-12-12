@@ -142,6 +142,8 @@ namespace ArtTrail.OptimizeExposure {
             float[]? finalPixels = null; int finalW = 0, finalH = 0;
             double finalCx = 0, finalCy = 0, finalRadius = 0;
             double? finalElectrons = null;
+            IImageData? finalImageData = null;   // kept to resolve NINA's own target folder for the PNG
+            int passesRun = 0;
 
             var tempDir = Path.Combine(Path.GetTempPath(), "NINA_OptimizeExposure");
             Directory.CreateDirectory(tempDir);
@@ -149,6 +151,7 @@ namespace ArtTrail.OptimizeExposure {
             int maxIter = Math.Max(1, MaxIterations);
             for (int iter = 0; iter < maxIter; iter++) {
                 token.ThrowIfCancellationRequested();
+                passesRun = iter + 1;
                 progress?.Report(new ApplicationStatus { Status = $"Test exposure {exp:F2}s (pass {iter + 1}/{maxIter})", Source = Name });
 
                 try {
@@ -226,6 +229,7 @@ namespace ArtTrail.OptimizeExposure {
                     finalPixels = pixels; finalW = w; finalH = h;
                     finalCx = cen.CenterX; finalCy = cen.CenterY; finalRadius = cen.Radius;
                     finalElectrons = analysis.Electrons;
+                    finalImageData = imageData;
 
                     progress?.Report(new ApplicationStatus {
                         Status = $"Peak {achievedFrac * 100:F0}% of full well ({peakE:N0} e-) at {exp:F2}s",
@@ -263,7 +267,9 @@ namespace ArtTrail.OptimizeExposure {
 
                 if (SaveConfirmationImage && finalPixels != null) {
                     try {
-                        string png = SaveConfirmation(finalPixels, finalW, finalH, finalCx, finalCy, finalRadius, targetName, good, finalElectrons);
+                        string folder = ResolveConfirmationFolder(finalImageData, targetName, takeExposure.ImageType, good);
+                        string png = SaveConfirmation(finalPixels, finalW, finalH, finalCx, finalCy, finalRadius, targetName, good, finalElectrons,
+                                                      achievedFrac, targetFrac, passesRun, converged, folder);
                         outcome += $"  Saved {png}";
                     } catch (Exception ex) {
                         Logger.Error("OptimizeExposure: confirmation image failed -- " + ex.Message);
@@ -281,7 +287,8 @@ namespace ArtTrail.OptimizeExposure {
 
         // ── Annotated confirmation image ─────────────────────────────────────────────────────────
         private string SaveConfirmation(float[] pixels, int w, int h, double cx, double cy, double apRadius,
-                                        string? targetName, double exposure, double? electrons) {
+                                        string? targetName, double exposure, double? electrons,
+                                        double peakFrac, double targetFrac, int passes, bool converged, string folder) {
             // Display stretch: 1st / 99.5th percentile from a subsample.
             int n = pixels.Length;
             int stepPx = Math.Max(1, n / 50000);
@@ -304,9 +311,6 @@ namespace ArtTrail.OptimizeExposure {
             int ow = Math.Max(1, (int)Math.Round(w * scale));
             int oh = Math.Max(1, (int)Math.Round(h * scale));
 
-            string folder = string.IsNullOrWhiteSpace(OutputFolder)
-                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "OptimizeExposure")
-                : OutputFolder;
             Directory.CreateDirectory(folder);
             string safeName = string.Concat((targetName ?? "target").Split(Path.GetInvalidFileNameChars()));
             if (string.IsNullOrWhiteSpace(safeName)) { safeName = "target"; }
@@ -335,7 +339,11 @@ namespace ArtTrail.OptimizeExposure {
                     var lines = new List<string> {
                         targetName ?? "target",
                         $"Exposure: {exposure:F2} s",
-                        electrons is double e ? $"Total: {e:N0} e-" : "Total: n/a"
+                        electrons is double e ? $"Total: {e:N0} e-" : "Total: n/a",
+                        double.IsFinite(peakFrac)
+                            ? $"Peak: {peakFrac * 100:F0}% of full well (target {targetFrac * 100:F0}%)"
+                            : "Peak: n/a",
+                        $"Passes: {passes}" + (converged ? "" : "  (clamped at exposure limit)")
                     };
                     double y = 8;
                     foreach (var ln in lines) {
@@ -357,6 +365,37 @@ namespace ArtTrail.OptimizeExposure {
 
             Logger.Info($"OptimizeExposure: saved confirmation image {path}");
             return path;
+        }
+
+        /// <summary>
+        /// Where the confirmation PNG goes. Priority: the instruction's Output folder if set; else the folder
+        /// NINA will save this target's frames into, resolved with NINA's OWN file-pattern engine from the
+        /// active profile (Options > Imaging > Image file pattern) -- e.g. "D:\NINA Acquisitions\HD 189733 b\
+        /// 2026-12-11\LIGHT\R". NINA only creates that folder when it saves the first frame, which comes AFTER
+        /// this instruction, so the caller creates it. Falls back to Documents\OptimizeExposure if resolution fails.
+        /// </summary>
+        private string ResolveConfirmationFolder(IImageData? imageData, string targetName, string? imageType, double exposure) {
+            if (!string.IsNullOrWhiteSpace(OutputFolder)) { return OutputFolder; }
+            string fallback = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "OptimizeExposure");
+            if (imageData == null) { return fallback; }
+            try {
+                // The test frame was a SNAPSHOT with no target attached; dress its metadata the way the imaging
+                // exposure's will be, so $$TARGETNAME$$ / $$IMAGETYPE$$ / $$EXPOSURETIME$$ resolve the same.
+                string type = string.IsNullOrWhiteSpace(imageType) ? "LIGHT" : imageType!;
+                imageData.MetaData.Target.Name = targetName;
+                imageData.MetaData.Image.ImageType = type;
+                imageData.MetaData.Image.ExposureTime = exposure;
+
+                var fileSettings = profileService.ActiveProfile.ImageFileSettings;
+                string relative = imageData.GetImagePatterns().GetImageFileString(fileSettings.GetFilePattern(type));
+                string? dir = Path.GetDirectoryName(Path.Combine(fileSettings.FilePath, relative));
+                if (string.IsNullOrWhiteSpace(dir)) { return fallback; }
+                Logger.Info($"OptimizeExposure: confirmation image folder resolved from NINA file pattern -> {dir}");
+                return dir;
+            } catch (Exception ex) {
+                Logger.Warning("OptimizeExposure: could not resolve NINA's target folder (" + ex.Message + "); using " + fallback);
+                return fallback;
+            }
         }
 
         private void Finish(IProgress<ApplicationStatus>? progress, string outcome) {

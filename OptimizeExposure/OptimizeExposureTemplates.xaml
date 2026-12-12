@@ -35,7 +35,7 @@
                         <CheckBox VerticalAlignment="Center" Content="Save confirmation PNG"
                                   IsChecked="{Binding SaveConfirmationImage}" />
                         <TextBlock VerticalAlignment="Center" Margin="16,0,0,0"
-                                   Text="Folder (blank = Documents\OptimizeExposure)" />
+                                   Text="Folder (blank = with this target's images)" />
                         <TextBox MinWidth="180" Margin="5,0,0,0" VerticalAlignment="Center"
                                  Text="{Binding OutputFolder, UpdateSourceTrigger=PropertyChanged}" />
                     </StackPanel>
