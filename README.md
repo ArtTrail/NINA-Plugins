@@ -94,3 +94,12 @@ Regenerate it with `python OptimizeExposure/docs/make_lesson.py <raw_light.fits>
   Multiplier / Off) + best seeing (″) / multiplier, airmass look-ahead (h) + extinction (0 = typical
   for the filter), optional pixel full well, confirmation PNG + folder. Each field has a tooltip; the
   Plugins tab shows full instructions.
+
+---
+
+## License
+
+All plugins in this repository are released under the **MIT License** — see [LICENSE](LICENSE).
+Copyright (c) 2026 Arthur T. Trail. Each plugin's build copies `LICENSE` into its NINA plugin
+folder alongside the DLL(s); that copy also covers `FitsPhotometry.Core.dll` (from FluxLab, MIT,
+same copyright holder), which ships with OptimizeExposure.

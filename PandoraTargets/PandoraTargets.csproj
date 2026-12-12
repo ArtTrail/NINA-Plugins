@@ -19,7 +19,7 @@
   <!-- ==== Plugin identity + manifest metadata (read by NINA's PluginBase) ==== -->
   <PropertyGroup>
     <PluginId>a7e4c1b2-3f56-4d89-b012-9c7e5a1f2d84</PluginId>
-    <Version>1.0.0.0</Version>
+    <Version>1.0.1.0</Version>
     <AssemblyVersion>$(Version)</AssemblyVersion>
     <FileVersion>$(Version)</FileVersion>
     <Title>Pandora Targets</Title>
@@ -43,8 +43,8 @@
     </AssemblyAttribute>
     <!-- NINA requires MinimumApplicationVersion; the rest are optional manifest fields. -->
     <AssemblyMetadata Include="MinimumApplicationVersion" Value="3.2.0.9001" />
-    <AssemblyMetadata Include="License" Value="MPL-2.0" />
-    <AssemblyMetadata Include="LicenseURL" Value="https://www.mozilla.org/en-US/MPL/2.0/" />
+    <AssemblyMetadata Include="License" Value="MIT" />
+    <AssemblyMetadata Include="LicenseURL" Value="https://github.com/ArtTrail/NINA-Plugins/blob/main/LICENSE" />
     <AssemblyMetadata Include="Repository" Value="" />
     <AssemblyMetadata Include="Homepage" Value="" />
     <AssemblyMetadata Include="Tags" Value="exoplanet,transit,photometry,Pandora" />
@@ -58,7 +58,7 @@
     <MakeDir Directories="X:\Users\AstroProcessingPC\AppData\Local\NINA\Plugins\3.0.0\$(AssemblyName)" />
     <!-- WarnAndContinue: if NINA is running it holds the old DLL locked; don't fail the build,
          just warn. Close NINA and rebuild to actually deploy the new version. -->
-    <Copy SourceFiles="$(TargetPath)"
+    <Copy SourceFiles="$(TargetPath);$(MSBuildThisFileDirectory)..\LICENSE"
           DestinationFolder="X:\Users\AstroProcessingPC\AppData\Local\NINA\Plugins\3.0.0\$(AssemblyName)"
           Retries="0"
           ContinueOnError="WarnAndContinue" />
