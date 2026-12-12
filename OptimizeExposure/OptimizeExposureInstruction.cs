@@ -95,7 +95,7 @@ namespace ArtTrail.OptimizeExposure {
         /// <summary>Save an annotated confirmation PNG after a successful measurement.</summary>
         [JsonProperty] public bool SaveConfirmationImage { get; set; } = true;
 
-        /// <summary>Folder for the confirmation PNGs. Blank = Documents\OptimizeExposure.</summary>
+        /// <summary>Folder for the confirmation PNGs. Blank = the folder NINA saves this target's frames to (fallback Documents\OptimizeExposure).</summary>
         [JsonProperty] public string OutputFolder { get; set; } = "";
 
         // Runtime-only readout of the last run's outcome (not persisted).
