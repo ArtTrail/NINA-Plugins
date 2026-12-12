@@ -49,7 +49,7 @@ namespace ArtTrail.OptimizeExposure {
     /// frames match); the test frame is saved to a temp FITS only to read EGAIN/BITPIX from its header.
     /// </summary>
     [ExportMetadata("Name", "Optimize Exposure for Photometry")]
-    [ExportMetadata("Description", "Takes a test frame, locates the target by plate solve, and sets the imaging exposure so the target peaks at a chosen % of full well (default 50%). Saves an annotated confirmation image; falls back to the seed exposure on failure.")]
+    [ExportMetadata("Description", "Takes a test frame, locates the target by plate solve, and sets the imaging exposure so the target's brightest pixel stays at a chosen % of full well even if the seeing sharpens or the target climbs to lower airmass later. Saves an annotated confirmation image; falls back to the seed exposure on failure.")]
     [ExportMetadata("Icon", "PuzzlePieceSVG")]
     [ExportMetadata("Category", "Photometry")]
     [Export(typeof(ISequenceItem))]
@@ -98,6 +98,34 @@ namespace ArtTrail.OptimizeExposure {
         /// <summary>Folder for the confirmation PNGs. Blank = the folder NINA saves this target's frames to (fallback Documents\OptimizeExposure).</summary>
         [JsonProperty] public string OutputFolder { get; set; } = "";
 
+        // ── Headroom (v1.2.0): set the exposure safe for the BRIGHTEST the target should get during the
+        //    block, not just for the moment it was measured. See Headroom.cs for the physics. ──
+
+        private static readonly string[] headroomModes = { "Best seeing", "Multiplier", "Off" };
+        /// <summary>ComboBox items (instance property: WPF bindings don't resolve statics by path).</summary>
+        public string[] HeadroomModes => headroomModes;
+
+        /// <summary>How to allow for the peak rising when the seeing improves. "Best seeing" (default)
+        /// derives it from BestSeeingArcsec vs the test frame; "Multiplier" uses PeakMultiplier as-is;
+        /// "Off" = no seeing allowance (the v1.1 behaviour).</summary>
+        [JsonProperty] public string SeeingHeadroomMode { get; set; } = "Best seeing";
+
+        /// <summary>The sharpest seeing (FWHM, arcsec) the site realistically delivers.</summary>
+        [JsonProperty] public double BestSeeingArcsec { get; set; } = 2.0;
+
+        /// <summary>Used in "Multiplier" mode: how many times higher the peak may climb (1 = none).</summary>
+        [JsonProperty] public double PeakMultiplier { get; set; } = 1.5;
+
+        /// <summary>Hours ahead to look for the target climbing to a lower airmass. 0 = no airmass allowance.</summary>
+        [JsonProperty] public double AirmassLookAheadHours { get; set; } = 3;
+
+        /// <summary>Extinction, magnitudes per airmass. 0 = typical value for the filter's name.</summary>
+        [JsonProperty] public double ExtinctionMagPerAirmass { get; set; } = 0;
+
+        /// <summary>The sensor's physical pixel capacity (e-) from its datasheet. 0 = not used, and full
+        /// well is the ADC ceiling. When set, the LOWER of the two is used (same rule as FluxLab).</summary>
+        [JsonProperty] public double PixelFullWellElectrons { get; set; } = 0;
+
         // Runtime-only readout of the last run's outcome (not persisted).
         private string lastResult = "";
         public string LastResult { get => lastResult; private set { lastResult = value; RaisePropertyChanged(); } }
@@ -144,6 +172,9 @@ namespace ArtTrail.OptimizeExposure {
             double? finalElectrons = null;
             IImageData? finalImageData = null;   // kept to resolve NINA's own target folder for the PNG
             int passesRun = 0;
+            double finalWorstFrac = double.NaN;
+            HeadroomResult finalHeadroom = HeadroomResult.None;
+            double finalFullWellE = 0; string finalFullWellSource = "";
 
             var tempDir = Path.Combine(Path.GetTempPath(), "NINA_OptimizeExposure");
             Directory.CreateDirectory(tempDir);
@@ -205,6 +236,9 @@ namespace ArtTrail.OptimizeExposure {
                     var header = FitsHeader.Read(fitsPath);
 
                     var profile = new CoreCameraProfile();
+                    // Physical pixel capacity, if the user gave one: ResolveFullWell keeps it when it is
+                    // BELOW the ADC ceiling (pixel fills first) and replaces it when above -> min(both).
+                    if (PixelFullWellElectrons > 0) { profile.FullWellElectrons = PixelFullWellElectrons; }
                     CameraProfileResolver.ResolveAduScale(profile, header, pixels);
                     CameraProfileResolver.ResolveGain(profile, header);
                     CameraProfileResolver.ResolveFullWell(profile, header);
@@ -225,6 +259,13 @@ namespace ArtTrail.OptimizeExposure {
                     achievedFrac = peakE / fwE;
                     lastError = null;
 
+                    // Headroom: how much brighter the peak may get later in the block (>= 1).
+                    double signalE = Math.Max(0, peakE - skyE);
+                    var hr = ComputeHeadroom(analysis.Electrons, signalE, solve.Pixscale, targetCoords, filter?.Name);
+                    double worstFrac = (skyE + signalE * hr.Total) / fwE;   // projected peak at the worst case
+                    finalWorstFrac = worstFrac; finalHeadroom = hr;
+                    finalFullWellE = fwE; finalFullWellSource = profile.FullWellSource;
+
                     // Remember this (successful) measurement for the confirmation image.
                     finalPixels = pixels; finalW = w; finalH = h;
                     finalCx = cen.CenterX; finalCy = cen.CenterY; finalRadius = cen.Radius;
@@ -232,16 +273,17 @@ namespace ArtTrail.OptimizeExposure {
                     finalImageData = imageData;
 
                     progress?.Report(new ApplicationStatus {
-                        Status = $"Peak {achievedFrac * 100:F0}% of full well ({peakE:N0} e-) at {exp:F2}s",
+                        Status = $"Peak {achievedFrac * 100:F0}% of full well now, ~{worstFrac * 100:F0}% worst case (headroom x{hr.Total:0.00}) at {exp:F2}s",
                         Source = Name
                     });
 
-                    if (Math.Abs(achievedFrac - targetFrac) <= deadband) {
+                    // Converge on the WORST-CASE peak, not today's. With headroom x1 this is exactly v1.1.
+                    if (Math.Abs(worstFrac - targetFrac) <= deadband) {
                         resultExp = exp; converged = true; break;
                     }
 
                     double targetPeakE = targetFrac * fwE;
-                    double denom = peakE - skyE;
+                    double denom = signalE * hr.Total;
                     double scale = denom > 0 ? (targetPeakE - skyE) / denom : 4.0;
                     scale = Math.Clamp(scale, 0.05, 20.0);
                     double nextExp = Math.Clamp(exp * scale, MinExposureSeconds, MaxExposureSeconds);
@@ -261,15 +303,17 @@ namespace ArtTrail.OptimizeExposure {
             string outcome;
             if (resultExp is double good) {
                 takeExposure.ExposureTime = good;
+                string peakText = $"peak ~{achievedFrac * 100:F0}% of full well now, ~{finalWorstFrac * 100:F0}% worst case; {finalHeadroom.Describe()}";
                 outcome = converged
-                    ? $"Converged: set {good:F2}s (peak ~{achievedFrac * 100:F0}% full well)."
-                    : $"Best achievable (clamped): set {good:F2}s (peak ~{achievedFrac * 100:F0}% full well).";
+                    ? $"Converged: set {good:F2}s ({peakText})."
+                    : $"Best achievable (clamped at exposure limit): set {good:F2}s ({peakText}).";
+                Logger.Info($"OptimizeExposure: full well {finalFullWellE:N0} e- ({finalFullWellSource})");
 
                 if (SaveConfirmationImage && finalPixels != null) {
                     try {
                         string folder = ResolveConfirmationFolder(finalImageData, targetName, takeExposure.ImageType, good);
                         string png = SaveConfirmation(finalPixels, finalW, finalH, finalCx, finalCy, finalRadius, targetName, good, finalElectrons,
-                                                      achievedFrac, targetFrac, passesRun, converged, folder);
+                                                      achievedFrac, finalWorstFrac, targetFrac, finalHeadroom, finalFullWellE, passesRun, converged, folder);
                         outcome += $"  Saved {png}";
                     } catch (Exception ex) {
                         Logger.Error("OptimizeExposure: confirmation image failed -- " + ex.Message);
@@ -288,7 +332,8 @@ namespace ArtTrail.OptimizeExposure {
         // ── Annotated confirmation image ─────────────────────────────────────────────────────────
         private string SaveConfirmation(float[] pixels, int w, int h, double cx, double cy, double apRadius,
                                         string? targetName, double exposure, double? electrons,
-                                        double peakFrac, double targetFrac, int passes, bool converged, string folder) {
+                                        double peakFrac, double worstFrac, double targetFrac, HeadroomResult headroom,
+                                        double fullWellE, int passes, bool converged, string folder) {
             // Display stretch: 1st / 99.5th percentile from a subsample.
             int n = pixels.Length;
             int stepPx = Math.Max(1, n / 50000);
@@ -341,8 +386,12 @@ namespace ArtTrail.OptimizeExposure {
                         $"Exposure: {exposure:F2} s",
                         electrons is double e ? $"Total: {e:N0} e-" : "Total: n/a",
                         double.IsFinite(peakFrac)
-                            ? $"Peak: {peakFrac * 100:F0}% of full well (target {targetFrac * 100:F0}%)"
-                            : "Peak: n/a",
+                            ? $"Peak now: {peakFrac * 100:F0}% of full well ({fullWellE:N0} e-)"
+                            : "Peak now: n/a",
+                        double.IsFinite(worstFrac)
+                            ? $"Peak worst case: {worstFrac * 100:F0}% (target {targetFrac * 100:F0}%)"
+                            : "Peak worst case: n/a",
+                        headroom.Describe(),
                         $"Passes: {passes}" + (converged ? "" : "  (clamped at exposure limit)")
                     };
                     double y = 8;
@@ -409,6 +458,45 @@ namespace ArtTrail.OptimizeExposure {
             if (disp != null && !disp.CheckAccess()) { disp.BeginInvoke((Action)(() => LastResult = text)); } else { LastResult = text; }
         }
 
+        // ── Headroom ────────────────────────────────────────────────────────────────────────────
+        private HeadroomResult ComputeHeadroom(double? totalFluxE, double peakSignalE, double arcsecPerPixel,
+                                               Coordinates target, string? filterName) {
+            // Seeing
+            double seeing = 1.0; string seeingNote;
+            string mode = SeeingHeadroomMode ?? "Best seeing";
+            if (mode == "Off") {
+                seeingNote = "off";
+            } else if (mode == "Multiplier") {
+                seeing = Math.Max(1.0, PeakMultiplier);
+                seeingNote = $"fixed multiplier {PeakMultiplier:0.0#}";
+            } else if (totalFluxE is double flux && Headroom.EffectiveFwhmPx(flux, peakSignalE) is double fwhmPx
+                       && arcsecPerPixel > 0) {
+                seeing = Headroom.SeeingFactor(fwhmPx, BestSeeingArcsec, arcsecPerPixel);
+                seeingNote = $"now {fwhmPx * arcsecPerPixel:0.0}\", best {BestSeeingArcsec:0.0}\"";
+            } else {
+                seeingNote = "couldn't estimate this frame's seeing - none applied";
+            }
+
+            // Airmass
+            double airmass = 1.0; string airmassNote;
+            if (AirmassLookAheadHours <= 0) {
+                airmassNote = "off";
+            } else {
+                var astro = profileService.ActiveProfile.AstrometrySettings;
+                double k = ExtinctionMagPerAirmass > 0 ? ExtinctionMagPerAirmass : Headroom.TypicalExtinction(filterName);
+                var jnow = target.Transform(Epoch.JNOW);   // altitude needs today's equinox, not J2000
+                var xs = Headroom.AirmassNowAndMin(jnow.RA, jnow.Dec, astro.Latitude, astro.Longitude,
+                                                   DateTime.UtcNow, AirmassLookAheadHours);
+                if (xs is (double xNow, double xMin)) {
+                    airmass = Headroom.AirmassFactor(xNow, xMin, k);
+                    airmassNote = $"X {xNow:0.00} now, {xMin:0.00} lowest in {AirmassLookAheadHours:0.#}h, k {k:0.00}";
+                } else {
+                    airmassNote = "target below 10 deg - none applied";
+                }
+            }
+            return new HeadroomResult(seeing, airmass, seeingNote, airmassNote);
+        }
+
         // ── Sequence-tree helpers ────────────────────────────────────────────────────────────────
         private SmartExposure? FindSiblingSmartExposure() {
             var parent = Parent;
@@ -453,6 +541,12 @@ namespace ArtTrail.OptimizeExposure {
             clone.MaxExposureSeconds = MaxExposureSeconds;
             clone.SaveConfirmationImage = SaveConfirmationImage;
             clone.OutputFolder = OutputFolder;
+            clone.SeeingHeadroomMode = SeeingHeadroomMode;
+            clone.BestSeeingArcsec = BestSeeingArcsec;
+            clone.PeakMultiplier = PeakMultiplier;
+            clone.AirmassLookAheadHours = AirmassLookAheadHours;
+            clone.ExtinctionMagPerAirmass = ExtinctionMagPerAirmass;
+            clone.PixelFullWellElectrons = PixelFullWellElectrons;
             return clone;
         }
 

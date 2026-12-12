@@ -10,25 +10,64 @@
             <nina:SequenceBlockView.SequenceItemContent>
                 <StackPanel>
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock VerticalAlignment="Center" Text="Target peak" />
+                        <TextBlock VerticalAlignment="Center" Text="Target peak"
+                                   ToolTip="Where to put the target star's brightest pixel, as a percent of full well (the most the pixel can record), in the WORST case: after any headroom for better seeing and lower airmass. 40-50% gives strong signal with a safety margin." />
                         <TextBox MinWidth="40" Margin="5,0,0,0" VerticalAlignment="Center" TextAlignment="Right"
                                  Text="{Binding TargetFullWellPercent, UpdateSourceTrigger=PropertyChanged}" />
                         <TextBlock VerticalAlignment="Center" Text="% full well" Margin="2,0,0,0" />
 
-                        <TextBlock VerticalAlignment="Center" Text="Seed exp (s, 0=imaging)" Margin="16,0,0,0" />
+                        <TextBlock VerticalAlignment="Center" Text="Seed exp (s, 0=imaging)" Margin="16,0,0,0"
+                                   ToolTip="The first test exposure, and the exposure used if anything fails. 0 = use the Smart Exposure's current exposure time." />
                         <TextBox MinWidth="40" Margin="5,0,0,0" VerticalAlignment="Center" TextAlignment="Right"
                                  Text="{Binding SeedExposureSeconds, UpdateSourceTrigger=PropertyChanged}" />
 
-                        <TextBlock VerticalAlignment="Center" Text="Max passes" Margin="16,0,0,0" />
+                        <TextBlock VerticalAlignment="Center" Text="Max passes" Margin="16,0,0,0"
+                                   ToolTip="Most test frames to take before giving up and using the seed exposure. Usually 1-3 are needed." />
                         <TextBox MinWidth="30" Margin="5,0,0,0" VerticalAlignment="Center" TextAlignment="Right"
                                  Text="{Binding MaxIterations, UpdateSourceTrigger=PropertyChanged}" />
 
-                        <TextBlock VerticalAlignment="Center" Text="Exp range (s)" Margin="16,0,0,0" />
+                        <TextBlock VerticalAlignment="Center" Text="Exp range (s)" Margin="16,0,0,0"
+                                   ToolTip="Shortest and longest exposure the plugin may set. If the target needs more than the maximum (a faint star), it sets the maximum and reports 'clamped'." />
                         <TextBox MinWidth="35" Margin="5,0,0,0" VerticalAlignment="Center" TextAlignment="Right"
                                  Text="{Binding MinExposureSeconds, UpdateSourceTrigger=PropertyChanged}" />
                         <TextBlock VerticalAlignment="Center" Text="to" Margin="3,0,0,0" />
                         <TextBox MinWidth="40" Margin="3,0,0,0" VerticalAlignment="Center" TextAlignment="Right"
                                  Text="{Binding MaxExposureSeconds, UpdateSourceTrigger=PropertyChanged}" />
+                    </StackPanel>
+
+                    <!--  Headroom: allow for the target getting brighter later in the block.  -->
+                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                        <TextBlock VerticalAlignment="Center" Text="Seeing headroom"
+                                   ToolTip="When the seeing gets sharper, the star's light is squeezed into fewer pixels and its brightest pixel climbs, even though the star itself is no brighter. Best seeing: allow for the seeing improving to the value on the right. Multiplier: allow for the peak rising by a fixed factor. Off: no allowance." />
+                        <ComboBox MinWidth="100" Margin="5,0,0,0" VerticalAlignment="Center"
+                                  ItemsSource="{Binding HeadroomModes}" SelectedItem="{Binding SeeingHeadroomMode}" />
+
+                        <TextBlock VerticalAlignment="Center" Text="Best seeing (&quot;)" Margin="16,0,0,0"
+                                   ToolTip="The sharpest star size (FWHM, arcseconds) your site realistically gets on a good night. Used in Best seeing mode. Smaller = more caution = shorter exposures." />
+                        <TextBox MinWidth="35" Margin="5,0,0,0" VerticalAlignment="Center" TextAlignment="Right"
+                                 Text="{Binding BestSeeingArcsec, UpdateSourceTrigger=PropertyChanged}" />
+
+                        <TextBlock VerticalAlignment="Center" Text="Multiplier (x)" Margin="16,0,0,0"
+                                   ToolTip="Used in Multiplier mode: how many times higher the brightest pixel may climb later. 1.5 = up to 50% higher. 1 = no allowance." />
+                        <TextBox MinWidth="35" Margin="5,0,0,0" VerticalAlignment="Center" TextAlignment="Right"
+                                 Text="{Binding PeakMultiplier, UpdateSourceTrigger=PropertyChanged}" />
+
+                        <TextBlock VerticalAlignment="Center" Text="Airmass look-ahead (h, 0=off)" Margin="16,0,0,0"
+                                   ToolTip="As the target climbs toward the meridian there is less air in the way and it gets brighter. The plugin finds the highest the target gets in the next this-many hours and allows for that brightening. Set to about the length of your imaging block. 0 = no allowance." />
+                        <TextBox MinWidth="30" Margin="5,0,0,0" VerticalAlignment="Center" TextAlignment="Right"
+                                 Text="{Binding AirmassLookAheadHours, UpdateSourceTrigger=PropertyChanged}" />
+
+                        <TextBlock VerticalAlignment="Center" Text="Extinction (mag/airmass, 0=by filter)" Margin="16,0,0,0"
+                                   ToolTip="How much the air dims stars per airmass, in magnitudes. 0 = use a typical value for the filter (B 0.35, V 0.25, R 0.15, I 0.10, Sloan g 0.30 / r 0.15 / i 0.10, other 0.20). Enter your own if you have measured it." />
+                        <TextBox MinWidth="35" Margin="5,0,0,0" VerticalAlignment="Center" TextAlignment="Right"
+                                 Text="{Binding ExtinctionMagPerAirmass, UpdateSourceTrigger=PropertyChanged}" />
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                        <TextBlock VerticalAlignment="Center" Text="Pixel full well (e-, 0=auto)"
+                                   ToolTip="Optional. The most electrons one pixel can physically hold, from the camera maker's datasheet. Leave 0 and the plugin uses the most the camera's ADC can record (worked out from the image). If you enter a value, the lower of the two is used. Only matters at the lowest gain settings." />
+                        <TextBox MinWidth="60" Margin="5,0,0,0" VerticalAlignment="Center" TextAlignment="Right"
+                                 Text="{Binding PixelFullWellElectrons, UpdateSourceTrigger=PropertyChanged}" />
                     </StackPanel>
 
                     <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
