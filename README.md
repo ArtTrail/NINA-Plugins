@@ -53,22 +53,44 @@ running it uses each Time Span's live *Remaining* and skips completed items, so 
 
 ## OptimizeExposure
 
-Adds an Advanced Sequencer instruction — **"Optimize Exposure for Photometry"** — meant to run
-once in a target's **preparation** block (after Slew & Center). At run time it:
+Adds an Advanced Sequencer instruction — **"Optimize Exposure for Photometry"** (v1.2.0) — meant to
+run once at the start of a target block (after Slew & Center, before the Smart Exposure). At run time it:
 
-1. Takes a short **test frame** (matching the imaging block's filter/gain/binning),
-2. **Plate-solves** it (NINA's configured solver) and locates the target by its coordinates,
-3. Measures the star with **FluxLab's `FitsPhotometry.Core`**,
-4. Sets the sibling **Smart Exposure's** exposure so the target's **peak sits at a chosen % of
-   full well** (default 50% — best photometric SNR with safe headroom from saturation),
-5. Iterates until converged (safety cap), then hands off to imaging.
+1. Takes a **test frame** (matching the Smart Exposure's filter/gain/offset/binning),
+2. **Plate-solves** it (NINA's configured solver) and locates the target by the block's coordinates,
+3. Measures the star with **FluxLab's `FitsPhotometry.Core`** (peak, total light, sky),
+4. Works out the **headroom** — how much the peak may still climb from **sharper seeing** and
+   **lower airmass** later in the block,
+5. Sets the Smart Exposure's exposure so the **worst-case peak** sits at a chosen % of full well,
+   repeating until converged (safety cap). On any problem it falls back to a seed exposure and
+   **never aborts the sequence**.
 
-The photometry runs on the same in-memory pixels that were plate-solved; the test frame is saved to
-a temp FITS only to read **EGAIN** (e⁻/ADU) and BITPIX from its header. Requires a camera that writes
-EGAIN (ASI cameras do). Ships `FitsPhotometry.Core.dll` alongside the plugin DLL.
+Full well is worked out from each test frame — EGAIN from the FITS header, the ADC's real bit depth
+from the pixel values — so nothing has to be typed in (an optional datasheet *pixel* full well is
+honoured if lower). A confirmation PNG with the measured star circled is saved alongside the target's
+images.
+
+### 📘 Lesson: Exposure, Full Well and Headroom
+
+**[OptimizeExposure/docs/OptimizeExposure_Lesson.pdf](OptimizeExposure/docs/OptimizeExposure_Lesson.pdf)** —
+an illustrated, plain-language guide to the ideas behind the plugin's settings, with worked numbers
+from a real ASI183MM Pro frame:
+
+- light → electrons → ADU, and what **EGAIN** is (vs the camera's Gain setting)
+- **ADC bit depth vs full well** — the "ruler" vs the "bucket", and which one limits you
+- why a 12-bit camera's 16-bit FITS values are all multiples of 16 (**ADU scale**)
+- the **peak** pixel vs the star's total light
+- **headroom**: sharper seeing (peak × (FWHM ratio)²) and lower airmass (extinction)
+- how the pieces combine into the exposure the plugin sets, plus a settings quick-reference
+
+Regenerate it with `python OptimizeExposure/docs/make_lesson.py <raw_light.fits>`
+(needs numpy, matplotlib, astropy, scipy, reportlab, Pillow).
 
 - **Target framework:** NINA 3.2 / .NET 8 (`NINA.Plugin` 3.2.0.9001)
 - **Reference:** FluxLab `FitsPhotometry.Core` (net8.0, zero deps)
 - **Build:** `dotnet build OptimizeExposure/OptimizeExposure.csproj -c Release`
-- **Editable:** target % full well, seed test exposure (0 = use the imaging exposure), max passes,
-  min/max exposure clamps.
+- **Settings (all per instruction — no plugin-wide options):** target peak % of full well, seed
+  exposure (0 = the Smart Exposure's), max passes, exposure range, seeing headroom (Best seeing /
+  Multiplier / Off) + best seeing (″) / multiplier, airmass look-ahead (h) + extinction (0 = typical
+  for the filter), optional pixel full well, confirmation PNG + folder. Each field has a tooltip; the
+  Plugins tab shows full instructions.
