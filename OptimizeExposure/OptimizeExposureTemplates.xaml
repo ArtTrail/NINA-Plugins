@@ -9,6 +9,10 @@
         <nina:SequenceBlockView>
             <nina:SequenceBlockView.SequenceItemContent>
                 <StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                        <Button Content="Notes" Command="{Binding ShowNotesCommand}" Padding="14,3" FontSize="16" FontWeight="SemiBold"
+                                ToolTip="Open the plugin notes in large print: what it does, what's new, settings and known limitations." />
+                    </StackPanel>
                     <StackPanel Orientation="Horizontal">
                         <TextBlock VerticalAlignment="Center" Text="Target peak"
                                    ToolTip="Where to put the target star's brightest pixel, as a percent of full well (the most the pixel can record), in the WORST case: after any headroom for better seeing and lower airmass. 40-50% gives strong signal with a safety margin." />

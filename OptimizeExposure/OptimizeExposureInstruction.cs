@@ -126,6 +126,10 @@ namespace ArtTrail.OptimizeExposure {
         /// well is the ADC ceiling. When set, the LOWER of the two is used (same rule as FluxLab).</summary>
         [JsonProperty] public double PixelFullWellElectrons { get; set; } = 0;
         /// <summary>Comparison-star candidate window (report only): stars up to this many magnitudes BRIGHTER than the target.</summary>
+        /// <summary>Opens the large-print notes window (the Notes button). Not saved with the sequence.</summary>
+        [JsonIgnore] public System.Windows.Input.ICommand ShowNotesCommand => _showNotes ??= new SimpleCommand(NotesWindow.Show);
+        private System.Windows.Input.ICommand? _showNotes;
+
         [JsonProperty] public double CompWindowBrighterMag { get; set; } = 1.0;
         /// <summary>Comparison-star candidate window (report only): stars up to this many magnitudes FAINTER than the target.</summary>
         [JsonProperty] public double CompWindowFainterMag { get; set; } = 3.0;
