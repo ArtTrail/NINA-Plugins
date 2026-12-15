@@ -125,6 +125,10 @@ namespace ArtTrail.OptimizeExposure {
         /// <summary>The sensor's physical pixel capacity (e-) from its datasheet. 0 = not used, and full
         /// well is the ADC ceiling. When set, the LOWER of the two is used (same rule as FluxLab).</summary>
         [JsonProperty] public double PixelFullWellElectrons { get; set; } = 0;
+        /// <summary>Comparison-star candidate window (report only): stars up to this many magnitudes BRIGHTER than the target.</summary>
+        [JsonProperty] public double CompWindowBrighterMag { get; set; } = 1.0;
+        /// <summary>Comparison-star candidate window (report only): stars up to this many magnitudes FAINTER than the target.</summary>
+        [JsonProperty] public double CompWindowFainterMag { get; set; } = 3.0;
 
         // Runtime-only readout of the last run's outcome (not persisted).
         private string lastResult = "";
@@ -176,6 +180,7 @@ namespace ArtTrail.OptimizeExposure {
             double finalWorstFrac = double.NaN;
             HeadroomResult finalHeadroom = HeadroomResult.None;
             double finalFullWellE = 0; string finalFullWellSource = "";
+            double finalPassExp = 0, finalPerStoredUnit = 0;
 
             var tempDir = Path.Combine(Path.GetTempPath(), "NINA_OptimizeExposure");
             Directory.CreateDirectory(tempDir);
@@ -277,6 +282,7 @@ namespace ArtTrail.OptimizeExposure {
                     finalCx = cen.CenterX; finalCy = cen.CenterY; finalRadius = cen.Radius;
                     finalElectrons = analysis.Electrons;
                     finalImageData = imageData;
+                    finalPassExp = exp; finalPerStoredUnit = perStoredUnit;
 
                     progress?.Report(new ApplicationStatus {
                         Status = $"Peak {achievedFrac * 100:F0}% of full well now, ~{worstFrac * 100:F0}% worst case (headroom x{hr.Total:0.00}) at {exp:F2}s",
@@ -315,11 +321,23 @@ namespace ArtTrail.OptimizeExposure {
                     : $"Best achievable (clamped at exposure limit): set {good:F2}s ({peakText}).";
                 Logger.Info($"OptimizeExposure: full well {finalFullWellE:N0} e- ({finalFullWellSource})");
 
+                CompCandidateReport? comps = null;
+                if (finalPixels != null && finalPassExp > 0) {
+                    try {
+                        comps = CompCandidates.Measure(finalPixels, finalW, finalH, finalCx, finalCy, finalRadius,
+                            finalPerStoredUnit, 0.98 * 65535.0,
+                            Math.Max(0, CompWindowBrighterMag), Math.Max(0, CompWindowFainterMag), good / finalPassExp);
+                        if (comps != null) { Logger.Info("OptimizeExposure: " + comps.Describe() + "  [estimate at the chosen exposure; the real comps are picked later]"); }
+                    } catch (Exception ex) {
+                        Logger.Warning("OptimizeExposure: comp-candidate report failed -- " + ex.Message);
+                    }
+                }
+
                 if (SaveConfirmationImage && finalPixels != null) {
                     try {
                         string folder = ResolveConfirmationFolder(finalImageData, targetName, takeExposure.ImageType, good);
                         string png = SaveConfirmation(finalPixels, finalW, finalH, finalCx, finalCy, finalRadius, targetName, good, finalElectrons,
-                                                      achievedFrac, finalWorstFrac, targetFrac, finalHeadroom, finalFullWellE, passesRun, converged, folder);
+                                                      achievedFrac, finalWorstFrac, targetFrac, finalHeadroom, finalFullWellE, passesRun, converged, folder, comps);
                         outcome += $"  Saved {png}";
                     } catch (Exception ex) {
                         Logger.Error("OptimizeExposure: confirmation image failed -- " + ex.Message);
@@ -339,7 +357,7 @@ namespace ArtTrail.OptimizeExposure {
         private string SaveConfirmation(float[] pixels, int w, int h, double cx, double cy, double apRadius,
                                         string? targetName, double exposure, double? electrons,
                                         double peakFrac, double worstFrac, double targetFrac, HeadroomResult headroom,
-                                        double fullWellE, int passes, bool converged, string folder) {
+                                        double fullWellE, int passes, bool converged, string folder, CompCandidateReport? comps) {
             // Display stretch: 1st / 99.5th percentile from a subsample.
             int n = pixels.Length;
             int stepPx = Math.Max(1, n / 50000);
@@ -400,6 +418,17 @@ namespace ArtTrail.OptimizeExposure {
                         headroom.Describe(),
                         $"Passes: {passes}" + (converged ? "" : "  (clamped at exposure limit)")
                     };
+                    if (comps != null) {
+                        // Split the one-line summary over two PNG lines so it stays readable.
+                        var parts = comps.Describe().Split(" | ");
+                        lines.Add(parts[0]);
+                        if (parts.Length > 1) { lines.Add("   " + string.Join(" | ", parts.Skip(1))); }
+                        // Small cyan rings on the candidates, so it is clear which stars were counted.
+                        var cPen = new Pen(new SolidColorBrush(Color.FromRgb(70, 200, 255)), 1.2);
+                        foreach (var c in comps.Candidates) {
+                            dc.DrawEllipse(null, cPen, new Point(c.X * scale, c.Y * scale), Math.Max(apRadius * scale, 6), Math.Max(apRadius * scale, 6));
+                        }
+                    }
                     double y = 8;
                     foreach (var ln in lines) {
                         var ft = new FormattedText(ln, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
@@ -569,6 +598,8 @@ namespace ArtTrail.OptimizeExposure {
             clone.AirmassLookAheadHours = AirmassLookAheadHours;
             clone.ExtinctionMagPerAirmass = ExtinctionMagPerAirmass;
             clone.PixelFullWellElectrons = PixelFullWellElectrons;
+            clone.CompWindowBrighterMag = CompWindowBrighterMag;
+            clone.CompWindowFainterMag = CompWindowFainterMag;
             return clone;
         }
 

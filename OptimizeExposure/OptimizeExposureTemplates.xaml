@@ -71,6 +71,17 @@
                     </StackPanel>
 
                     <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                        <TextBlock VerticalAlignment="Center" Text="Comp candidates: brighter (mag)"
+                                   ToolTip="Report only - never changes the exposure. Stars in the test frame within this window around the target are counted as likely comparison stars, and the PNG and log show how many electrons they get at the chosen exposure. The real comps are picked later by your photometry software. Default 1 brighter / 3 fainter covers 86% of the comps VariLab has chosen on this telescope." />
+                        <TextBox MinWidth="35" Margin="5,0,0,0" VerticalAlignment="Center" TextAlignment="Right"
+                                 Text="{Binding CompWindowBrighterMag, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBlock VerticalAlignment="Center" Margin="16,0,0,0" Text="fainter (mag)"
+                                   ToolTip="Stars up to this many magnitudes fainter than the target count as comparison-star candidates (report only)." />
+                        <TextBox MinWidth="35" Margin="5,0,0,0" VerticalAlignment="Center" TextAlignment="Right"
+                                 Text="{Binding CompWindowFainterMag, UpdateSourceTrigger=PropertyChanged}" />
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                         <CheckBox VerticalAlignment="Center" Content="Save confirmation PNG"
                                   IsChecked="{Binding SaveConfirmationImage}" />
                         <TextBlock VerticalAlignment="Center" Margin="16,0,0,0"

@@ -97,6 +97,14 @@ Regenerate it with `python OptimizeExposure/docs/make_lesson.py <raw_light.fits>
   for the filter), optional pixel full well, confirmation PNG + folder. Each field has a tooltip; the
   Plugins tab shows full instructions.
 
+
+**Comp candidates (v1.3.0, report only):** stars in the final test frame within a brightness window of the target
+(default 1 mag brighter to 3 mag fainter; 86% of the comps VariLab has picked on this telescope fall inside it) are
+measured with the target's aperture. The PNG (cyan rings) and log report their count, median and faintest electrons, and
+the total of the 10 closest in brightness, at the chosen exposure. It never changes the exposure; the real comps are
+picked later by the photometry software.
+
+
 ---
 
 ## License
