@@ -248,7 +248,12 @@ namespace ArtTrail.OptimizeExposure {
                     if (profile.GainEPerAdu is not double gainE || gainE <= 0) { throw new Exception("no EGAIN in frame header"); }
                     if (profile.FullWellElectrons is not double fwE || fwE <= 0) { throw new Exception("full well unknown (missing BITPIX/gain)"); }
 
-                    var centroid = StarCentroid.TryCentroid(pixels, w, h, px, py, profile.GainEPerAdu, peakSearchRadius: 15);
+                    // The centroider's SNR-optimal radius search works on STORED pixel values, so it needs
+                    // electrons per stored unit = EGAIN / ADU scale (3.62 / 16 = 0.226 on a 12-bit ASI183).
+                    // Passing raw EGAIN (as FitsPhotometry.Core's own callers do; FluxLab #29) overstates the
+                    // electrons 16x and picks too small an aperture (9.5 vs 16.5 px on a real frame).
+                    double perStoredUnit = gainE / (profile.AduScale is > 0 ? profile.AduScale.Value : 1.0);
+                    var centroid = StarCentroid.TryCentroid(pixels, w, h, px, py, perStoredUnit, peakSearchRadius: 15);
                     if (centroid is not StarCentroid.Result cen) { throw new Exception("no star found at the target position"); }
                     var aperture = new ApertureGeometry(cen.CenterX, cen.CenterY, cen.Radius, cen.AnnulusInner, cen.AnnulusOuter).Normalized();
 
