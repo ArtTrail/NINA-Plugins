@@ -133,8 +133,9 @@ namespace ArtTrail.OptimizeExposure {
         public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
             var smartExposure = FindSiblingSmartExposure();
             var takeExposure = smartExposure?.GetTakeExposure();
+            _targetLabel = smartExposure == null ? "" : DescribeTarget(smartExposure);
             if (takeExposure == null) {
-                Finish(progress, "No Smart Exposure found in this target block to optimize.");
+                Finish(progress, "No Smart Exposure found in this block (the container holding Optimize Exposure, including nested containers) -- nothing updated.");
                 return;
             }
 
@@ -447,7 +448,10 @@ namespace ArtTrail.OptimizeExposure {
             }
         }
 
+        private string _targetLabel = "";
+
         private void Finish(IProgress<ApplicationStatus>? progress, string outcome) {
+            if (!string.IsNullOrEmpty(_targetLabel)) { outcome = $"[{_targetLabel}] " + outcome; }
             Logger.Info("OptimizeExposure: " + outcome);
             SetResult(outcome);
             progress?.Report(new ApplicationStatus { Status = outcome, Source = Name });
@@ -498,18 +502,31 @@ namespace ArtTrail.OptimizeExposure {
         }
 
         // ── Sequence-tree helpers ────────────────────────────────────────────────────────────────
+        /// <summary>
+        /// Finds the Smart Exposure this instruction should update: searched ONLY within the
+        /// container holding this instruction (its "block", e.g. an "R Filter" container),
+        /// including nested containers such as a Sequential Instruction Set. Items after this
+        /// instruction are preferred, then items before it. It never reaches into other blocks:
+        /// up to v1.2.1 a Smart Exposure nested one level down was missed and the first Smart
+        /// Exposure of the whole target (usually another filter's) was updated instead.
+        /// </summary>
         private SmartExposure? FindSiblingSmartExposure() {
             var parent = Parent;
             if (parent == null) { return null; }
-            var siblings = parent.Items;
+            var siblings = parent.Items.ToList();
             int myIndex = siblings.IndexOf(this);
-            var se = siblings.Skip(myIndex + 1).OfType<SmartExposure>().FirstOrDefault()
-                     ?? siblings.OfType<SmartExposure>().FirstOrDefault();
-            if (se != null) { return se; }
+            foreach (var item in siblings.Skip(myIndex + 1).Concat(siblings.Take(Math.Max(myIndex, 0)))) {
+                if (item is SmartExposure se) { return se; }
+                if (item is ISequenceContainer c && FindDescendant<SmartExposure>(c) is SmartExposure nested) { return nested; }
+            }
+            return null;
+        }
 
-            var target = RetrieveTargetContainer(parent);
-            ISequenceContainer? scope = (ISequenceContainer?)target ?? ItemUtility.GetRootContainer(parent);
-            return scope == null ? null : FindDescendant<SmartExposure>(scope);
+        /// <summary>Human label for the updated Smart Exposure, for the log: block name + filter.</summary>
+        private string DescribeTarget(SmartExposure se) {
+            string block = Parent?.Name ?? "?";
+            string? f = se.GetSwitchFilter()?.Filter?.Name;
+            return string.IsNullOrWhiteSpace(f) ? $"Smart Exposure in '{block}'" : $"Smart Exposure in '{block}' (filter {f})";
         }
 
         private IDeepSkyObjectContainer? RetrieveTargetContainer(ISequenceContainer? p)

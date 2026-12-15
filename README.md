@@ -54,7 +54,9 @@ running it uses each Time Span's live *Remaining* and skips completed items, so 
 ## OptimizeExposure
 
 Adds an Advanced Sequencer instruction — **"Optimize Exposure for Photometry"** (v1.2.0) — meant to
-run once at the start of a target block (after Slew & Center, before the Smart Exposure). At run time it:
+run once at the start of a target block (after Slew & Center, before the Smart Exposure). It updates the first
+Smart Exposure after it in its own container, including one nested in an Instruction Set (fixed in v1.2.2: earlier
+versions missed a nested one and updated the target's first Smart Exposure instead). Use one per filter block. At run time it:
 
 1. Takes a **test frame** (matching the Smart Exposure's filter/gain/offset/binning),
 2. **Plate-solves** it (NINA's configured solver) and locates the target by the block's coordinates,
