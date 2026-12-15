@@ -13,6 +13,7 @@ using NINA.Sequencer.Container;
 using NINA.Sequencer.Interfaces.Mediator;
 using NINA.Sequencer.SequenceItem;
 using NINA.Sequencer.SequenceItem.Imaging;
+using NINA.Sequencer.SequenceItem.Utility;
 using NINA.Sequencer.Utility;
 using NINA.WPF.Base.ViewModel;
 
@@ -35,6 +36,7 @@ namespace ArtTrail.SequenceTimeEstimate.Dockables {
 
         private bool running;
         private double downloadSeconds;
+        private DateTime now;
 
         [ImportingConstructor]
         public SequenceEtaDockable(
@@ -104,8 +106,11 @@ namespace ArtTrail.SequenceTimeEstimate.Dockables {
                 var dl = cameraMediator?.GetInfo()?.LastDownloadTime ?? -1;
                 downloadSeconds = dl > 0 ? dl : 0;
 
-                var total = EstimateContainer(root);
-                var finish = DateTime.Now + total;
+                // Walk the tree on a simulated clock so clock-anchored steps (Wait for Time,
+                // Loop Until Time) jump to their target time instead of being summed from "now".
+                now = DateTime.Now;
+                var finish = AdvanceContainer(root, now);
+                var total = finish - now;
 
                 StateText = running ? "Running" : "Ready";
                 RemainingText = FormatDuration(total);
@@ -122,56 +127,93 @@ namespace ArtTrail.SequenceTimeEstimate.Dockables {
             }
         }
 
-        private TimeSpan EstimateContainer(ISequenceContainer c) {
-            TimeSpan body = TimeSpan.Zero;
-            foreach (var item in c.Items.ToList()) {
-                body += EstimateItem(item);
-            }
+        private const int MaxSimulatedIterations = 10000;
 
+        /// <summary>Clock time at which container <paramref name="c"/> finishes if it starts at <paramref name="t"/>.</summary>
+        private DateTime AdvanceContainer(ISequenceContainer c, DateTime t) {
             var conditions = (c as SequenceContainer)?.Conditions;
+            bool isRunning = running && c.Status == SequenceEntityStatus.RUNNING;
+
+            // Loop for Time Span: wall-clock is the span itself (the body just fills it).
             var tsc = conditions?.OfType<TimeSpanCondition>().FirstOrDefault();
             if (tsc != null) {
-                // Time-bounded block: wall-clock is the timespan itself (the body just fills it).
-                if (running && c.Status == SequenceEntityStatus.RUNNING) {
+                if (isRunning) {
                     var r = tsc.RemainingTime;
-                    return r > TimeSpan.Zero ? r : TimeSpan.Zero;
+                    return t + (r > TimeSpan.Zero ? r : TimeSpan.Zero);
                 }
-                return new TimeSpan(tsc.Hours, tsc.Minutes, tsc.Seconds);
+                return t + new TimeSpan(tsc.Hours, tsc.Minutes, tsc.Seconds);
             }
 
+            // Loop Until Time: runs until a clock time; nothing to do if we are already past it.
+            var tc = conditions?.OfType<TimeCondition>().FirstOrDefault();
+            if (tc != null) {
+                var end = now + tc.RemainingTime;
+                return end > t ? end : t;
+            }
+
+            // Loop N times: run the body for each remaining iteration on the clock.
             var lc = conditions?.OfType<LoopCondition>().FirstOrDefault();
             if (lc != null) {
-                int remaining = Math.Max(0, lc.Iterations - lc.CompletedIterations);
-                return TimeSpan.FromTicks(body.Ticks * remaining);
+                int remaining = Math.Min(MaxSimulatedIterations, Math.Max(0, lc.Iterations - lc.CompletedIterations));
+                for (int i = 0; i < remaining; i++) {
+                    var next = AdvanceBody(c, t);
+                    if (next <= t) break; // empty body: further passes add nothing
+                    t = next;
+                }
+                return t;
             }
 
-            return body;
+            return AdvanceBody(c, t);
         }
 
-        private TimeSpan EstimateItem(ISequenceItem item) {
+        private DateTime AdvanceBody(ISequenceContainer c, DateTime t) {
+            var items = c.Items.ToList();
+            if (c is ParallelContainer) {
+                // Children run side by side: the block ends when the longest one ends.
+                var end = t;
+                foreach (var item in items) {
+                    var e = AdvanceItem(item, t);
+                    if (e > end) end = e;
+                }
+                return end;
+            }
+            foreach (var item in items) {
+                t = AdvanceItem(item, t);
+            }
+            return t;
+        }
+
+        private DateTime AdvanceItem(ISequenceItem item, DateTime t) {
             switch (item.Status) {
                 case SequenceEntityStatus.FINISHED:
                 case SequenceEntityStatus.SKIPPED:
                 case SequenceEntityStatus.FAILED:
                 case SequenceEntityStatus.DISABLED:
-                    return TimeSpan.Zero;
+                    return t;
             }
 
             if (item is ISequenceContainer c) {
-                return EstimateContainer(c);
+                return AdvanceContainer(c, t);
+            }
+
+            if (item is WaitForTime wft) {
+                // NINA reports this as "time from now until the target clock time" (with its own
+                // date-rollover rule). Turn that into the absolute target and jump the clock to it.
+                var target = now + wft.GetEstimatedDuration();
+                return target > t ? target : t;
             }
 
             if (item is TakeExposure te) {
                 double s = te.ExposureTime + downloadSeconds;
-                return TimeSpan.FromSeconds(Math.Max(0, s));
+                return t + TimeSpan.FromSeconds(Math.Max(0, s));
             }
 
             double overhead = OverheadByType(item.GetType().Name);
             if (overhead > 0) {
-                return TimeSpan.FromSeconds(overhead);
+                return t + TimeSpan.FromSeconds(overhead);
             }
 
-            return item.GetEstimatedDuration();
+            return t + item.GetEstimatedDuration();
         }
 
         private double OverheadByType(string typeName) {
