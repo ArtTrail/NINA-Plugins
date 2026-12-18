@@ -90,6 +90,12 @@
                     </StackPanel>
 
                     <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                        <CheckBox VerticalAlignment="Center" Content="Correct target for proper motion (Gaia DR3)"
+                                  IsChecked="{Binding UseGaiaProperMotion}"
+                                  ToolTip="Finds the target in Gaia DR3 and moves it to where it is tonight, so fast-moving nearby stars are found. Looked up once per target (ARI Heidelberg, or the ESA Gaia archive if Heidelberg does not answer) and saved, so later runs need no internet. If no lookup is possible, the target block's coordinates are used as they are." />
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                         <CheckBox VerticalAlignment="Center" Content="Save confirmation PNG"
                                   IsChecked="{Binding SaveConfirmationImage}" />
                         <TextBlock VerticalAlignment="Center" Margin="16,0,0,0"

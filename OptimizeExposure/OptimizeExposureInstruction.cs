@@ -129,6 +129,10 @@ namespace ArtTrail.OptimizeExposure {
         /// <summary>Issue #2: camera gain in electrons per ADC count, used only when the frame's FITS header
         /// has no EGAIN. 0 = header only (a frame without EGAIN then fails, as before).</summary>
         [JsonProperty] public double ManualGainEPerAdu { get; set; } = 0;
+
+        /// <summary>Correct the target position for the star's own motion using Gaia DR3 (looked up once per
+        /// target, then saved). Off = use the target block's coordinates as they are.</summary>
+        [JsonProperty] public bool UseGaiaProperMotion { get; set; } = true;
         /// <summary>Comparison-star candidate window (report only): stars up to this many magnitudes BRIGHTER than the target.</summary>
         /// <summary>Opens the large-print notes window (the Notes button). Not saved with the sequence.</summary>
         [JsonIgnore] public System.Windows.Input.ICommand ShowNotesCommand => _showNotes ??= new SimpleCommand(NotesWindow.Show);
@@ -164,6 +168,30 @@ namespace ArtTrail.OptimizeExposure {
                 takeExposure.ExposureTime = seed;
                 Finish(progress, $"No target coordinates (needs a Deep Sky Object container) -- used seed {seed:F2}s.");
                 return;
+            }
+
+            // Proper motion (1.3.2): where the star actually is tonight. Falls back to the block's coordinates.
+            var measureCoords = targetCoords;
+            string pmNote = "";
+            if (UseGaiaProperMotion) {
+                try {
+                    progress?.Report(new ApplicationStatus { Status = "Looking up the target in Gaia DR3 (proper motion)", Source = Name });
+                    var c2000 = targetCoords.Transform(Epoch.J2000);
+                    var pm = await GaiaProperMotion.ResolveAsync(c2000.RADegrees, c2000.Dec, DateTime.UtcNow, token);
+                    if (pm.Match is GaiaProperMotion.Match m) {
+                        measureCoords = new Coordinates(Angle.ByDegree(m.RaNow), Angle.ByDegree(m.DecNow), Epoch.J2000);
+                        pmNote = $"Proper motion: Gaia DR3 {m.Star.SourceId} (G {m.Star.G:0.0}) is {m.ShiftArcsec:0.0}\" from the target coordinates tonight";
+                        Logger.Info($"OptimizeExposure: {pmNote}; pm {m.Star.PmRa:0.0}/{m.Star.PmDec:0.0} mas/yr; path passes {m.MinSepArcsec:0.0}\" from the coordinates; source: {pm.Note}");
+                    } else {
+                        pmNote = "Proper motion: not applied (" + pm.Note + ")";
+                        Logger.Warning("OptimizeExposure: " + pmNote + " -- using the target block's coordinates as they are");
+                    }
+                } catch (OperationCanceledException) {
+                    throw;
+                } catch (Exception ex) {
+                    pmNote = "Proper motion: not applied (" + ex.Message + ")";
+                    Logger.Warning("OptimizeExposure: " + pmNote);
+                }
             }
 
             int gain = takeExposure.Gain;
@@ -240,7 +268,7 @@ namespace ArtTrail.OptimizeExposure {
                     var solve = await imageSolver.Solve(imageData, parameter, progress, token);
                     if (solve == null || !solve.Success) { throw new Exception("plate solve failed"); }
 
-                    var pt = targetCoords.XYProjection(
+                    var pt = measureCoords.XYProjection(
                         solve.Coordinates, new Point(w / 2.0, h / 2.0),
                         solve.Pixscale, solve.Pixscale,
                         360 - solve.PositionAngle, Coordinates.ProjectionType.Gnomonic);
@@ -273,14 +301,14 @@ namespace ArtTrail.OptimizeExposure {
                     TryDelete(fitsPath);
 
                     if (profile.GainEPerAdu is not double gainE || gainE <= 0) {
-                        throw new Exception("no EGAIN in frame header (enter the camera's gain in the Gain setting)");
+                        throw new StopPassesException("no EGAIN in frame header (enter the camera's gain in the Gain setting)");
                     }
 
                     // Issue #3: full well from the REAL stored maximum (camera bit depth for unscaled data),
                     // not an assumed 0-65,535. Identical to FluxLab's ResolveFullWell for scaled data.
                     var range = SensorRange.StoredMax(bitpix, profile.AduScale, cameraBitDepth);
                     var (fwE, fwSource) = SensorRange.FullWell(range.StoredMax, profile.AduScale, gainE, PixelFullWellElectrons);
-                    if (fwE <= 0) { throw new Exception("full well unknown (missing bit depth/gain)"); }
+                    if (fwE <= 0) { throw new StopPassesException("full well unknown (missing bit depth/gain)"); }
                     profile.FullWellElectrons = fwE;
                     profile.FullWellSource = fwSource;
                     finalStoredMax = range.StoredMax; finalRangeSource = range.Source;
@@ -293,7 +321,10 @@ namespace ArtTrail.OptimizeExposure {
                     // electrons 16x and picks too small an aperture (9.5 vs 16.5 px on a real frame).
                     double perStoredUnit = gainE / (profile.AduScale is > 0 ? profile.AduScale.Value : 1.0);
                     var centroid = StarCentroid.TryCentroid(pixels, w, h, px, py, perStoredUnit, peakSearchRadius: 15);
-                    if (centroid is not StarCentroid.Result cen) { throw new Exception("no star found at the target position"); }
+                    if (centroid is not StarCentroid.Result cen) {
+                        throw new StopPassesException("no star found at the target position" +
+                            (UseGaiaProperMotion && measureCoords == targetCoords ? " (proper motion was not applied -- see log)" : ""));
+                    }
                     var aperture = new ApertureGeometry(cen.CenterX, cen.CenterY, cen.Radius, cen.AnnulusInner, cen.AnnulusOuter).Normalized();
 
                     var analysis = PhotometryEngine.Analyze(pixels, w, h, header, aperture, profile);
@@ -340,6 +371,12 @@ namespace ArtTrail.OptimizeExposure {
                     exp = nextExp;
                 } catch (OperationCanceledException) {
                     throw;
+                } catch (StopPassesException ex) {
+                    // Plate solve worked but the measurement cannot: another pass at the SAME exposure would
+                    // fail the same way (HD 260655, 12/18: 6 identical passes per filter). Stop now.
+                    lastError = ex.Message + " -- stopped after pass " + (iter + 1) + ", a repeat would fail the same way";
+                    progress?.Report(new ApplicationStatus { Status = $"Pass {iter + 1} failed: {ex.Message}", Source = Name });
+                    break;
                 } catch (Exception ex) {
                     lastError = ex.Message;
                     progress?.Report(new ApplicationStatus { Status = $"Pass {iter + 1} failed: {ex.Message}", Source = Name });
@@ -375,7 +412,7 @@ namespace ArtTrail.OptimizeExposure {
                     try {
                         string folder = ResolveConfirmationFolder(finalImageData, targetName, takeExposure.ImageType, good);
                         string png = SaveConfirmation(finalPixels, finalW, finalH, finalCx, finalCy, finalRadius, targetName, good, finalElectrons,
-                                                      achievedFrac, finalWorstFrac, targetFrac, finalHeadroom, finalFullWellE, passesRun, converged, folder, comps);
+                                                      achievedFrac, finalWorstFrac, targetFrac, finalHeadroom, finalFullWellE, passesRun, converged, folder, comps, pmNote);
                         outcome += $"  Saved {png}";
                     } catch (Exception ex) {
                         Logger.Error("OptimizeExposure: confirmation image failed -- " + ex.Message);
@@ -395,7 +432,8 @@ namespace ArtTrail.OptimizeExposure {
         private string SaveConfirmation(float[] pixels, int w, int h, double cx, double cy, double apRadius,
                                         string? targetName, double exposure, double? electrons,
                                         double peakFrac, double worstFrac, double targetFrac, HeadroomResult headroom,
-                                        double fullWellE, int passes, bool converged, string folder, CompCandidateReport? comps) {
+                                        double fullWellE, int passes, bool converged, string folder, CompCandidateReport? comps,
+                                        string pmNote = "") {
             // Display stretch: 1st / 99.5th percentile from a subsample.
             int n = pixels.Length;
             int stepPx = Math.Max(1, n / 50000);
@@ -456,6 +494,7 @@ namespace ArtTrail.OptimizeExposure {
                         headroom.Describe(),
                         $"Passes: {passes}" + (converged ? "" : "  (clamped at exposure limit)")
                     };
+                    if (!string.IsNullOrEmpty(pmNote)) { lines.Add(pmNote); }
                     if (comps != null) {
                         // Split the one-line summary over two PNG lines so it stays readable.
                         var parts = comps.Describe().Split(" | ");
@@ -637,11 +676,17 @@ namespace ArtTrail.OptimizeExposure {
             clone.ExtinctionMagPerAirmass = ExtinctionMagPerAirmass;
             clone.PixelFullWellElectrons = PixelFullWellElectrons;
             clone.ManualGainEPerAdu = ManualGainEPerAdu;
+            clone.UseGaiaProperMotion = UseGaiaProperMotion;
             clone.CompWindowBrighterMag = CompWindowBrighterMag;
             clone.CompWindowFainterMag = CompWindowFainterMag;
             return clone;
         }
 
         public override string ToString() => $"Category: {Category}, Item: {nameof(OptimizeExposureInstruction)}";
+    }
+
+    /// <summary>A failure that another pass at the same exposure cannot fix (1.3.2): stop the passes.</summary>
+    internal sealed class StopPassesException : Exception {
+        public StopPassesException(string message) : base(message) { }
     }
 }
