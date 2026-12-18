@@ -72,6 +72,10 @@
                                    ToolTip="Optional. The most electrons one pixel can physically hold, from the camera maker's datasheet. Leave 0 and the plugin uses the most the camera's ADC can record (worked out from the image). If you enter a value, the lower of the two is used. Only matters at the lowest gain settings." />
                         <TextBox MinWidth="60" Margin="5,0,0,0" VerticalAlignment="Center" TextAlignment="Right"
                                  Text="{Binding PixelFullWellElectrons, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBlock VerticalAlignment="Center" Margin="16,0,0,0" Text="Gain (e-/ADU, 0=header)"
+                                   ToolTip="Only used when the image has no EGAIN in its FITS header. The camera's gain in electrons per ADC count at the gain setting you image with (from the camera maker's gain chart). Leave 0 if your camera writes EGAIN - most do. If the header has EGAIN, EGAIN is used and the log warns if this value is different." />
+                        <TextBox MinWidth="60" Margin="5,0,0,0" VerticalAlignment="Center" TextAlignment="Right"
+                                 Text="{Binding ManualGainEPerAdu, UpdateSourceTrigger=PropertyChanged}" />
                     </StackPanel>
 
                     <StackPanel Orientation="Horizontal" Margin="0,4,0,0">

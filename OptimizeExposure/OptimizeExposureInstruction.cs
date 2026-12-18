@@ -125,6 +125,10 @@ namespace ArtTrail.OptimizeExposure {
         /// <summary>The sensor's physical pixel capacity (e-) from its datasheet. 0 = not used, and full
         /// well is the ADC ceiling. When set, the LOWER of the two is used (same rule as FluxLab).</summary>
         [JsonProperty] public double PixelFullWellElectrons { get; set; } = 0;
+
+        /// <summary>Issue #2: camera gain in electrons per ADC count, used only when the frame's FITS header
+        /// has no EGAIN. 0 = header only (a frame without EGAIN then fails, as before).</summary>
+        [JsonProperty] public double ManualGainEPerAdu { get; set; } = 0;
         /// <summary>Comparison-star candidate window (report only): stars up to this many magnitudes BRIGHTER than the target.</summary>
         /// <summary>Opens the large-print notes window (the Notes button). Not saved with the sequence.</summary>
         [JsonIgnore] public System.Windows.Input.ICommand ShowNotesCommand => _showNotes ??= new SimpleCommand(NotesWindow.Show);
@@ -185,6 +189,12 @@ namespace ArtTrail.OptimizeExposure {
             HeadroomResult finalHeadroom = HeadroomResult.None;
             double finalFullWellE = 0; string finalFullWellSource = "";
             double finalPassExp = 0, finalPerStoredUnit = 0;
+            double finalStoredMax = 65535; string finalRangeSource = "", finalGainSource = "";
+            double finalGainE = 0, finalAduScale = 1;
+
+            // Issue #3: the camera's real ADC bit depth (0 = unknown / not connected).
+            int cameraBitDepth = 0;
+            try { cameraBitDepth = cameraMediator.GetInfo()?.BitDepth ?? 0; } catch { cameraBitDepth = 0; }
 
             var tempDir = Path.Combine(Path.GetTempPath(), "NINA_OptimizeExposure");
             Directory.CreateDirectory(tempDir);
@@ -246,16 +256,36 @@ namespace ArtTrail.OptimizeExposure {
                     var header = FitsHeader.Read(fitsPath);
 
                     var profile = new CoreCameraProfile();
-                    // Physical pixel capacity, if the user gave one: ResolveFullWell keeps it when it is
-                    // BELOW the ADC ceiling (pixel fills first) and replaces it when above -> min(both).
-                    if (PixelFullWellElectrons > 0) { profile.FullWellElectrons = PixelFullWellElectrons; }
                     CameraProfileResolver.ResolveAduScale(profile, header, pixels);
                     CameraProfileResolver.ResolveGain(profile, header);
-                    CameraProfileResolver.ResolveFullWell(profile, header);
+
+                    // Issue #2: manual gain, used only when the header has no EGAIN.
+                    double? headerEgain = header.GetDouble("EGAIN");
+                    if (headerEgain is double hg && hg > 0) {
+                        if (ManualGainEPerAdu > 0 && Math.Abs(ManualGainEPerAdu - hg) / hg > 0.05) {
+                            Logger.Warning($"OptimizeExposure: the Gain setting ({ManualGainEPerAdu:0.###} e-/ADU) differs from the frame's EGAIN ({hg:0.###}); using EGAIN.");
+                        }
+                    } else if (ManualGainEPerAdu > 0) {
+                        profile.GainEPerAdu = ManualGainEPerAdu;
+                        profile.GainSource = "Gain setting (no EGAIN in header)";
+                    }
+                    int? bitpix = header.GetInt("BITPIX");
                     TryDelete(fitsPath);
 
-                    if (profile.GainEPerAdu is not double gainE || gainE <= 0) { throw new Exception("no EGAIN in frame header"); }
-                    if (profile.FullWellElectrons is not double fwE || fwE <= 0) { throw new Exception("full well unknown (missing BITPIX/gain)"); }
+                    if (profile.GainEPerAdu is not double gainE || gainE <= 0) {
+                        throw new Exception("no EGAIN in frame header (enter the camera's gain in the Gain setting)");
+                    }
+
+                    // Issue #3: full well from the REAL stored maximum (camera bit depth for unscaled data),
+                    // not an assumed 0-65,535. Identical to FluxLab's ResolveFullWell for scaled data.
+                    var range = SensorRange.StoredMax(bitpix, profile.AduScale, cameraBitDepth);
+                    var (fwE, fwSource) = SensorRange.FullWell(range.StoredMax, profile.AduScale, gainE, PixelFullWellElectrons);
+                    if (fwE <= 0) { throw new Exception("full well unknown (missing bit depth/gain)"); }
+                    profile.FullWellElectrons = fwE;
+                    profile.FullWellSource = fwSource;
+                    finalStoredMax = range.StoredMax; finalRangeSource = range.Source;
+                    finalGainE = gainE; finalGainSource = profile.GainSource;
+                    finalAduScale = profile.AduScale is > 0 ? profile.AduScale.Value : 1.0;
 
                     // The centroider's SNR-optimal radius search works on STORED pixel values, so it needs
                     // electrons per stored unit = EGAIN / ADU scale (3.62 / 16 = 0.226 on a 12-bit ASI183).
@@ -327,13 +357,13 @@ namespace ArtTrail.OptimizeExposure {
                     ? $"Converged: set {good:0.##}s{roundedText} ({peakText})."
                     : $"Best achievable (clamped at exposure limit): set {good:0.##}s{roundedText} ({peakText}).";
                 Logger.Info($"OptimizeExposure: computed {computedExp:F2}s -> set {good:0.##}s (whole seconds from 10 s, 0.1 s below; within {MinExposureSeconds:0.###}-{MaxExposureSeconds:0.###}s)");
-                Logger.Info($"OptimizeExposure: full well {finalFullWellE:N0} e- ({finalFullWellSource})");
+                Logger.Info($"OptimizeExposure: full well {finalFullWellE:N0} e- ({finalFullWellSource}); gain {finalGainE:0.###} e-/ADU ({finalGainSource}); ADU scale {finalAduScale:0.##}; pixel max {finalStoredMax:N0} ({finalRangeSource})");
 
                 CompCandidateReport? comps = null;
                 if (finalPixels != null && finalPassExp > 0) {
                     try {
                         comps = CompCandidates.Measure(finalPixels, finalW, finalH, finalCx, finalCy, finalRadius,
-                            finalPerStoredUnit, 0.98 * 65535.0,
+                            finalPerStoredUnit, 0.98 * finalStoredMax,
                             Math.Max(0, CompWindowBrighterMag), Math.Max(0, CompWindowFainterMag), good / finalPassExp);
                         if (comps != null) { Logger.Info("OptimizeExposure: " + comps.Describe() + "  [estimate at the chosen exposure; the real comps are picked later]"); }
                     } catch (Exception ex) {
@@ -606,6 +636,7 @@ namespace ArtTrail.OptimizeExposure {
             clone.AirmassLookAheadHours = AirmassLookAheadHours;
             clone.ExtinctionMagPerAirmass = ExtinctionMagPerAirmass;
             clone.PixelFullWellElectrons = PixelFullWellElectrons;
+            clone.ManualGainEPerAdu = ManualGainEPerAdu;
             clone.CompWindowBrighterMag = CompWindowBrighterMag;
             clone.CompWindowFainterMag = CompWindowFainterMag;
             return clone;
