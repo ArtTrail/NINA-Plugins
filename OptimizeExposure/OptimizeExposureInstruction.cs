@@ -317,12 +317,16 @@ namespace ArtTrail.OptimizeExposure {
             }
 
             string outcome;
-            if (resultExp is double good) {
+            if (resultExp is double computedExp) {
+                // Issue #5: the imaging exposure is set in whole seconds (nearest), kept inside Min/Max.
+                double good = ExposureRounding.ToWholeSeconds(computedExp, MinExposureSeconds, MaxExposureSeconds);
                 takeExposure.ExposureTime = good;
-                string peakText = $"peak ~{achievedFrac * 100:F0}% of full well now, ~{finalWorstFrac * 100:F0}% worst case; {finalHeadroom.Describe()}";
+                string peakText = $"peak ~{achievedFrac * 100:F0}% of full well now, ~{finalWorstFrac * 100:F0}% worst case at {computedExp:0.##}s; {finalHeadroom.Describe()}";
+                string roundedText = Math.Abs(good - computedExp) >= 0.005 ? $" (computed {computedExp:0.##}s)" : "";
                 outcome = converged
-                    ? $"Converged: set {good:F2}s ({peakText})."
-                    : $"Best achievable (clamped at exposure limit): set {good:F2}s ({peakText}).";
+                    ? $"Converged: set {good:0.##}s{roundedText} ({peakText})."
+                    : $"Best achievable (clamped at exposure limit): set {good:0.##}s{roundedText} ({peakText}).";
+                Logger.Info($"OptimizeExposure: computed {computedExp:F2}s -> set {good:0.##}s (nearest whole second within {MinExposureSeconds:0.###}-{MaxExposureSeconds:0.###}s)");
                 Logger.Info($"OptimizeExposure: full well {finalFullWellE:N0} e- ({finalFullWellSource})");
 
                 CompCandidateReport? comps = null;
@@ -411,7 +415,7 @@ namespace ArtTrail.OptimizeExposure {
 
                     var lines = new List<string> {
                         targetName ?? "target",
-                        $"Exposure: {exposure:F2} s",
+                        $"Exposure: {exposure:0.##} s",
                         electrons is double e ? $"Total: {e:N0} e-" : "Total: n/a",
                         double.IsFinite(peakFrac)
                             ? $"Peak now: {peakFrac * 100:F0}% of full well ({fullWellE:N0} e-)"
