@@ -141,7 +141,10 @@ namespace ArtTrail.OptimizeExposure {
         private System.Windows.Input.ICommand? _resetDefaults;
 
         /// <summary>Target peak signal, as a percentage of full well (~50% = best SNR with headroom).</summary>
-        [JsonProperty] public double TargetFullWellPercent { get => _targetFullWellPercent; set { _targetFullWellPercent = value; RaisePropertyChanged(); } }
+        [JsonProperty] public double TargetFullWellPercent { get => _targetFullWellPercent; set { _targetFullWellPercent = value; RaisePropertyChanged(); RaisePropertyChanged(nameof(TargetPeakHigh)); } }
+        /// <summary>1.3.3: true above 70% -- the field shows a warning (nothing is enforced).</summary>
+        [JsonIgnore] public bool TargetPeakHigh => TargetPeakAdvice.IsHigh(TargetFullWellPercent);
+        [JsonIgnore] public string TargetPeakWarning => TargetPeakAdvice.Text;
         private double _targetFullWellPercent = 50;
 
         /// <summary>User-defined seed test exposure (seconds): the starting point AND the fallback.
@@ -457,6 +460,7 @@ namespace ArtTrail.OptimizeExposure {
             }
 
             string outcome;
+            string? compWarning = null;   // 1.3.3: comp candidates that may saturate
             if (resultExp is double computedExp) {
                 // Issue #5: whole seconds from 10 s up, nearest 0.1 s below 10 s, kept inside Min/Max.
                 double good = ExposureRounding.Round(computedExp, MinExposureSeconds, MaxExposureSeconds);
@@ -474,8 +478,14 @@ namespace ArtTrail.OptimizeExposure {
                     try {
                         comps = CompCandidates.Measure(finalPixels, finalW, finalH, finalCx, finalCy, finalRadius,
                             finalPerStoredUnit, 0.98 * finalStoredMax,
-                            Math.Max(0, CompWindowBrighterMag), Math.Max(0, CompWindowFainterMag), good / finalPassExp);
+                            Math.Max(0, CompWindowBrighterMag), Math.Max(0, CompWindowFainterMag), good / finalPassExp,
+                            finalHeadroom.Total, finalFullWellE);
                         if (comps != null) { Logger.Info("OptimizeExposure: " + comps.Describe() + "  [estimate at the chosen exposure; the real comps are picked later]"); }
+                        compWarning = comps?.SaturationWarning();
+                        if (compWarning != null) {
+                            Logger.Warning("OptimizeExposure: " + compWarning + $" [Target peak {TargetFullWellPercent:0.#}%, headroom x{finalHeadroom.Total:0.00}]");
+                            outcome += "  " + compWarning;
+                        }
                     } catch (Exception ex) {
                         Logger.Warning("OptimizeExposure: comp-candidate report failed -- " + ex.Message);
                     }
@@ -485,7 +495,7 @@ namespace ArtTrail.OptimizeExposure {
                     try {
                         string folder = ResolveConfirmationFolder(finalImageData, targetName, takeExposure.ImageType, good);
                         string png = SaveConfirmation(finalPixels, finalW, finalH, finalCx, finalCy, finalRadius, targetName, good, finalElectrons,
-                                                      achievedFrac, finalWorstFrac, targetFrac, finalHeadroom, finalFullWellE, passesRun, converged, folder, comps, pmNote);
+                                                      achievedFrac, finalWorstFrac, targetFrac, finalHeadroom, finalFullWellE, passesRun, converged, folder, comps, pmNote, compWarning);
                         outcome += $"  Saved {png}";
                     } catch (Exception ex) {
                         Logger.Error("OptimizeExposure: confirmation image failed -- " + ex.Message);
@@ -502,7 +512,7 @@ namespace ArtTrail.OptimizeExposure {
                 SetLastRun(new LastRunInfo(DateTime.Now, targetName, filter?.Name, targetFrac, passLog,
                     passLog.Any(p => p.Error == null) ? finalHeadroom : null,
                     resultExp is double ce ? ExposureRounding.Round(ce, MinExposureSeconds, MaxExposureSeconds) : null,
-                    resultExp != null && converged, outcome));
+                    resultExp != null && converged, outcome, compWarning));
             } catch (Exception ex) { Logger.Warning("OptimizeExposure: could not record the run for the Headroom window -- " + ex.Message); }
             Finish(progress, outcome);
         }
@@ -512,7 +522,7 @@ namespace ArtTrail.OptimizeExposure {
                                         string? targetName, double exposure, double? electrons,
                                         double peakFrac, double worstFrac, double targetFrac, HeadroomResult headroom,
                                         double fullWellE, int passes, bool converged, string folder, CompCandidateReport? comps,
-                                        string pmNote = "") {
+                                        string pmNote = "", string? compWarning = null) {
             // Display stretch: 1st / 99.5th percentile from a subsample.
             int n = pixels.Length;
             int stepPx = Math.Max(1, n / 50000);
@@ -553,6 +563,7 @@ namespace ArtTrail.OptimizeExposure {
                     double mr = Math.Max(apRadius * scale, 10);
                     var markerBrush = new SolidColorBrush(Color.FromRgb(60, 255, 90));
                     var compBrush = new SolidColorBrush(Color.FromRgb(70, 200, 255));
+                    var riskBrush = new SolidColorBrush(Color.FromRgb(255, 150, 40));   // 1.3.3: may saturate
                     var ring = new Pen(markerBrush, 2);
                     dc.DrawEllipse(null, ring, new Point(mx, my), mr, mr);
                     var tick = new Pen(markerBrush, 1.5);
@@ -585,15 +596,26 @@ namespace ArtTrail.OptimizeExposure {
                         if (parts.Length > 1) { lines.Add("   " + string.Join(" | ", parts.Skip(1))); }
                         // Small cyan rings on the candidates, so it is clear which stars were counted.
                         var cPen = new Pen(compBrush, 1.2);
+                        var rPen = new Pen(riskBrush, 2.4);
                         foreach (var c in comps.Candidates) {
-                            dc.DrawEllipse(null, cPen, new Point(c.X * scale, c.Y * scale), Math.Max(apRadius * scale, 6), Math.Max(apRadius * scale, 6));
+                            double rr = Math.Max(apRadius * scale, 6);
+                            dc.DrawEllipse(null, c.AtRisk ? rPen : cPen, new Point(c.X * scale, c.Y * scale), rr, rr);
                         }
+                    }
+                    var lineBrush = new Dictionary<int, Brush>();
+                    if (!string.IsNullOrEmpty(compWarning)) {
+                        // 1.3.3: orange line; its legend ring matches the orange rings on the at-risk candidates.
+                        legend[lines.Count] = riskBrush;
+                        int cut = compWarning.IndexOf(". ", StringComparison.Ordinal);   // two lines, so it fits
+                        lineBrush[lines.Count] = riskBrush;
+                        lines.Add(cut > 0 ? compWarning[..(cut + 1)] : compWarning);
+                        if (cut > 0) { lineBrush[lines.Count] = riskBrush; lines.Add("   " + compWarning[(cut + 2)..]); }
                     }
                     double y = 8;
                     const double gutter = 24;   // room for the legend rings; every line is indented the same
                     for (int li = 0; li < lines.Count; li++) {
                         var ft = new FormattedText(lines[li], CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-                            new Typeface("Segoe UI"), 18, Brushes.White, 1.0);
+                            new Typeface("Segoe UI"), 18, lineBrush.TryGetValue(li, out var fb) ? fb : Brushes.White, 1.0);
                         dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(150, 0, 0, 0)), null,
                             new Rect(6, y - 2, ft.Width + gutter + 10, ft.Height + 2));
                         if (legend.TryGetValue(li, out var lb)) {

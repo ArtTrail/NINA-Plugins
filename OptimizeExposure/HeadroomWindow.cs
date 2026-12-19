@@ -45,6 +45,7 @@ namespace ArtTrail.OptimizeExposure {
         private static readonly Brush Fg = Frozen(Color.FromRgb(230, 230, 230));
         private static readonly Brush Dim = Frozen(Color.FromRgb(170, 170, 170));
         private static readonly Brush Head = Frozen(Color.FromRgb(140, 200, 255));
+        private static readonly Brush Warn = Frozen(Color.FromRgb(255, 150, 40));
         private const double Font = 18;
 
         private readonly OptimizeExposureInstruction ins;
@@ -146,6 +147,7 @@ namespace ArtTrail.OptimizeExposure {
             AddLine(AirmassLine(hr, filter, coords != null));
             AddLine($"Headroom x{hr.Total:0.00} = seeing x{hr.Seeing:0.00} * airmass x{hr.Airmass:0.00}", bold: true);
             AddLine($"So the test frame should show a peak of about {now * 100:0}% of full well, and the worst case lands on your Target peak of {target * 100:0}%.");
+            if (TargetPeakAdvice.IsHigh(ins.TargetFullWellPercent)) { AddLine("Target peak " + $"{ins.TargetFullWellPercent:0.#}% is high. " + TargetPeakAdvice.Text, warn: true); }
             AddLine("The picture shows the star's light above the sky. It redraws when you change a setting, and every minute (the airmass changes).", dim: true);
         }
 
@@ -169,6 +171,7 @@ namespace ArtTrail.OptimizeExposure {
                 AddLine(AirmassLine(hr, run.Filter, true));
                 AddLine($"Headroom x{total:0.00} = seeing x{hr.Seeing:0.00} * airmass x{hr.Airmass:0.00}", bold: true);
                 AddLine($"Pass {last.Pass} peak {P * 100:0}% of full well now, {W * 100:0}% worst case (Target peak {run.TargetFrac * 100:0}%).");
+                if (!string.IsNullOrEmpty(run.CompWarning)) { AddLine(run.CompWarning!, warn: true); }
                 AddLine("These are the values the run used. Settings changed since then do not change this picture - use Preview for that.", dim: true);
             } else {
                 chart.Visibility = Visibility.Collapsed;
@@ -238,10 +241,10 @@ namespace ArtTrail.OptimizeExposure {
             return "Airmass: " + hr.AirmassNote + ".";
         }
 
-        private void AddLine(string text, bool bold = false, bool dim = false) =>
+        private void AddLine(string text, bool bold = false, bool dim = false, bool warn = false) =>
             lines.Children.Add(new TextBlock {
                 Text = text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 4),
-                FontWeight = bold ? FontWeights.Bold : FontWeights.Normal, Foreground = dim ? Dim : Fg
+                FontWeight = bold || warn ? FontWeights.Bold : FontWeights.Normal, Foreground = warn ? Warn : dim ? Dim : Fg
             });
 
         private static TextBlock Cell(Grid g, int r, int c, string text, bool bold = false) {

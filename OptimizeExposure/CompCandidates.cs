@@ -5,7 +5,13 @@ using System.Linq;
 namespace ArtTrail.OptimizeExposure {
 
     /// <summary>One comparison-star candidate measured in the test frame.</summary>
-    public sealed record CompCandidate(double X, double Y, double Electrons, double DeltaMag);
+    /// <remarks>WorstPeakFrac (1.3.3): the candidate's brightest pixel at the chosen exposure in the WORST case
+    /// (the same seeing + airmass headroom as the target), as a fraction of full well.</remarks>
+    public sealed record CompCandidate(double X, double Y, double Electrons, double DeltaMag, double WorstPeakFrac = double.NaN) {
+        /// <summary>At or above this fraction of full well a candidate counts as likely to saturate.</summary>
+        public const double RiskFrac = 0.98;
+        public bool AtRisk => double.IsFinite(WorstPeakFrac) && WorstPeakFrac >= RiskFrac;
+    }
 
     /// <summary>Summary of the comparison-star candidates, scaled to the chosen exposure.</summary>
     public sealed record CompCandidateReport(
@@ -15,6 +21,25 @@ namespace ArtTrail.OptimizeExposure {
         int SaturatedInWindow) {
 
         public int Count => Candidates.Count;
+
+        /// <summary>1.3.3: candidates whose worst-case peak reaches saturation at the chosen exposure.</summary>
+        public IReadOnlyList<CompCandidate> AtRisk => Candidates.Where(c => c.AtRisk).OrderByDescending(c => c.WorstPeakFrac).ToList();
+
+        /// <summary>1.3.3: a warning when comp candidates may saturate in the worst case; null when none should.
+        /// Report only -- the exposure is still set for the target.</summary>
+        public string? SaturationWarning() {
+            var risk = AtRisk;
+            if (risk.Count == 0 && SaturatedInWindow == 0) { return null; }
+            var parts = new List<string>();
+            if (risk.Count > 0) {
+                parts.Add($"{risk.Count} comp candidate{(risk.Count == 1 ? "" : "s")} may saturate in the worst case " +
+                          $"(brightest ~{risk[0].WorstPeakFrac * 100:0}% of full well)");
+            }
+            if (SaturatedInWindow > 0) {
+                parts.Add($"{SaturatedInWindow} {(SaturatedInWindow == 1 ? "was" : "were")} already saturated in the test frame");
+            }
+            return "Warning: " + string.Join("; ", parts) + ". VariLab drops saturated comps -- a lower Target peak would keep them.";
+        }
 
         public double MedianElectrons {
             get {
@@ -56,7 +81,8 @@ namespace ArtTrail.OptimizeExposure {
 
         public static CompCandidateReport? Measure(float[] px, int w, int h, double tx, double ty, double apRadius,
                                                    double ePerStoredUnit, double saturationStored,
-                                                   double brighterMag, double fainterMag, double exposureScale) {
+                                                   double brighterMag, double fainterMag, double exposureScale,
+                                                   double headroom = 1.0, double fullWellE = 0) {
             if (w < 50 || h < 50 || apRadius <= 0 || ePerStoredUnit <= 0) { return null; }
             int rAp = Math.Max(3, (int)Math.Ceiling(apRadius));
             int rIn = rAp + 8, rOut = rAp + 20;
@@ -111,23 +137,29 @@ namespace ArtTrail.OptimizeExposure {
 
             // Target measured the same way, so the ratio is like-for-like.
             var t = Phot(px, w, h, (int)Math.Round(tx), (int)Math.Round(ty), rAp, rIn, rOut);
-            if (t is not (double tFlux, _) || tFlux <= 0) { return null; }
+            if (t is not (double tFlux, _, _) || tFlux <= 0) { return null; }
+            double hr = double.IsFinite(headroom) && headroom >= 1 ? headroom : 1.0;
 
             var list = new List<CompCandidate>(); int saturated = 0;
             foreach (var (x, y) in peaks) {
                 if (Math.Abs(x - tx) <= 2 * rAp && Math.Abs(y - ty) <= 2 * rAp) { continue; }
                 var m = Phot(px, w, h, x, y, rAp, rIn, rOut);
-                if (m is not (double flux, double maxv) || flux <= 0) { continue; }
+                if (m is not (double flux, double maxv, double sky) || flux <= 0) { continue; }
                 double dm = -2.5 * Math.Log10(flux / tFlux);
                 if (dm < -brighterMag || dm > fainterMag) { continue; }
                 if (maxv >= saturationStored) { saturated++; continue; }
-                list.Add(new CompCandidate(x, y, flux * ePerStoredUnit * exposureScale, dm));
+                // Worst-case peak, the same way as the target's: sky (incl. the camera's offset, left as measured)
+                // + star signal x headroom, the signal scaled to the chosen exposure.
+                double worstFrac = fullWellE > 0
+                    ? (sky + Math.Max(0, maxv - sky) * exposureScale * hr) * ePerStoredUnit / fullWellE
+                    : double.NaN;
+                list.Add(new CompCandidate(x, y, flux * ePerStoredUnit * exposureScale, dm, worstFrac));
             }
             return new CompCandidateReport(brighterMag, fainterMag, tFlux * ePerStoredUnit * exposureScale, list, saturated);
         }
 
-        /// <summary>Sky-subtracted aperture sum (stored units) and the aperture's max pixel.</summary>
-        private static (double flux, double max)? Phot(float[] px, int w, int h, int x, int y, int rAp, int rIn, int rOut) {
+        /// <summary>Sky-subtracted aperture sum (stored units), the aperture's max pixel, and the sky level per pixel.</summary>
+        private static (double flux, double max, double sky)? Phot(float[] px, int w, int h, int x, int y, int rAp, int rIn, int rOut) {
             if (x - rOut < 0 || y - rOut < 0 || x + rOut >= w || y + rOut >= h) { return null; }
             var ann = new List<float>();
             double sum = 0, max = double.MinValue; int n = 0;
@@ -143,7 +175,7 @@ namespace ArtTrail.OptimizeExposure {
             if (n == 0 || ann.Count < 20) { return null; }
             ann.Sort();
             double sky = ann[ann.Count / 2];
-            return (sum - sky * n, max);
+            return (sum - sky * n, max, sky);
         }
     }
 }

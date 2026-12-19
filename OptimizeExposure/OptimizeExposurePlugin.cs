@@ -43,7 +43,9 @@ namespace ArtTrail.OptimizeExposure {
         public string OutputFolder { get => S.OutputFolder; set { S.OutputFolder = value; Raise(); } }
 
         // ── Defaults for new instructions ──
-        public double TargetFullWellPercent { get => S.TargetFullWellPercent; set { S.TargetFullWellPercent = value; Raise(); } }
+        public double TargetFullWellPercent { get => S.TargetFullWellPercent; set { S.TargetFullWellPercent = value; Raise(); Raise(nameof(TargetPeakHigh)); } }
+        public bool TargetPeakHigh => TargetPeakAdvice.IsHigh(TargetFullWellPercent);
+        public string TargetPeakWarning => TargetPeakAdvice.Text;
         public double SeedExposureSeconds { get => S.SeedExposureSeconds; set { S.SeedExposureSeconds = value; Raise(); } }
         public int MaxIterations { get => S.MaxIterations; set { S.MaxIterations = value; Raise(); } }
         public double MinExposureSeconds { get => S.MinExposureSeconds; set { S.MinExposureSeconds = value; Raise(); } }

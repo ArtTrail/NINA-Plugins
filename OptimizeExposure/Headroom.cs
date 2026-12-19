@@ -31,7 +31,17 @@ namespace ArtTrail.OptimizeExposure {
     /// <summary>1.3.3: the last run of an instruction (kept while NINA is open).</summary>
     public sealed record LastRunInfo(DateTime When, string Target, string? Filter, double TargetFrac,
                                      System.Collections.Generic.IReadOnlyList<PassInfo> Passes, HeadroomResult? Final,
-                                     double? SetExposure, bool Converged, string Outcome);
+                                     double? SetExposure, bool Converged, string Outcome, string? CompWarning = null);
+
+    /// <summary>1.3.3: the soft warning for a high Target peak (shown, never enforced).</summary>
+    public static class TargetPeakAdvice {
+        /// <summary>Above this Target peak (% of full well) the field shows a warning.</summary>
+        public const double WarnAbovePercent = 70;
+        public static bool IsHigh(double percent) => percent > WarnAbovePercent;
+        public const string Text =
+            "Above 70%: little precision gain, less room for surprises (seeing sharper than Best seeing, clearer sky, focus), " +
+            "and comp stars brighter than the target clip first.";
+    }
 
     /// <summary>
     /// Pure math for "headroom": how much brighter the target's PEAK pixel may get later in the
