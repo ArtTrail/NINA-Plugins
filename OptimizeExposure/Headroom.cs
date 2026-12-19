@@ -9,11 +9,29 @@ namespace ArtTrail.OptimizeExposure {
         string SeeingNote, string AirmassNote) {
 
         public double Total => Seeing * Airmass;
+
+        // 1.3.3: the inputs behind the factors, for the Headroom window. Null = not known / not used.
+        public string Mode { get; init; } = "";
+        public double? SeeingNowArcsec { get; init; }
+        public double BestSeeingArcsec { get; init; }
+        public double? AirmassNow { get; init; }
+        public double? AirmassMin { get; init; }
+        public double? ExtinctionK { get; init; }
+        public double LookAheadHours { get; init; }
         public static HeadroomResult None { get; } = new(1, 1, "seeing off", "airmass off");
 
         public string Describe() =>
             $"headroom x{Total:0.00} = seeing x{Seeing:0.00} ({SeeingNote}) * airmass x{Airmass:0.00} ({AirmassNote})";
     }
+
+    /// <summary>1.3.3: one test frame of a run, for the Headroom window. Error != null = the pass failed.</summary>
+    public sealed record PassInfo(int Pass, double ExposureSeconds, double? SeeingArcsec, double PeakNowFrac,
+                                  double WorstFrac, double Headroom, string? Error);
+
+    /// <summary>1.3.3: the last run of an instruction (kept while NINA is open).</summary>
+    public sealed record LastRunInfo(DateTime When, string Target, string? Filter, double TargetFrac,
+                                     System.Collections.Generic.IReadOnlyList<PassInfo> Passes, HeadroomResult? Final,
+                                     double? SetExposure, bool Converged, string Outcome);
 
     /// <summary>
     /// Pure math for "headroom": how much brighter the target's PEAK pixel may get later in the

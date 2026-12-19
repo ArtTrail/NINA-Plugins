@@ -115,6 +115,25 @@ namespace ArtTrail.OptimizeExposure {
             }
         }
 
+        /// <summary>1.3.3: the Headroom button. Not saved with the sequence.</summary>
+        [JsonIgnore] public System.Windows.Input.ICommand ShowHeadroomCommand => _showHeadroom ??= new SimpleCommand(() => HeadroomWindow.Show(this));
+        private System.Windows.Input.ICommand? _showHeadroom;
+
+        /// <summary>1.3.3: what the last run of this instruction measured, pass by pass (kept while NINA is open,
+        /// not saved with the sequence). Null until it has run.</summary>
+        internal LastRunInfo? LastRun { get; private set; }
+        internal event Action? LastRunChanged;
+        internal void SetLastRun(LastRunInfo info) { LastRun = info; LastRunChanged?.Invoke(); }
+
+        /// <summary>1.3.3: inputs for the Headroom window's preview: the target block's coordinates and the
+        /// Smart Exposure's filter, as they stand now. Either may be null.</summary>
+        internal (Coordinates? coords, string? filter) PreviewInputs() {
+            Coordinates? c = null; string? f = null;
+            try { c = RetrieveTargetContainer(Parent)?.Target?.InputCoordinates?.Coordinates; } catch { }
+            try { f = FindSiblingSmartExposure()?.GetSwitchFilter()?.Filter?.Name; } catch { }
+            return (c, f);
+        }
+
         /// <summary>The "Reset to defaults" button. Not saved with the sequence.</summary>
         [JsonIgnore] public System.Windows.Input.ICommand ResetToDefaultsCommand => _resetDefaults ??= new SimpleCommand(() => {
             try { ApplyDefaults(Settings, raise: true); } catch (Exception ex) { Logger.Warning("OptimizeExposure: reset to defaults failed -- " + ex.Message); }
@@ -122,17 +141,22 @@ namespace ArtTrail.OptimizeExposure {
         private System.Windows.Input.ICommand? _resetDefaults;
 
         /// <summary>Target peak signal, as a percentage of full well (~50% = best SNR with headroom).</summary>
-        [JsonProperty] public double TargetFullWellPercent { get; set; } = 50;
+        [JsonProperty] public double TargetFullWellPercent { get => _targetFullWellPercent; set { _targetFullWellPercent = value; RaisePropertyChanged(); } }
+        private double _targetFullWellPercent = 50;
 
         /// <summary>User-defined seed test exposure (seconds): the starting point AND the fallback.
         /// 0 = use the imaging block's current exposure as the seed.</summary>
-        [JsonProperty] public double SeedExposureSeconds { get; set; } = 0;
+        [JsonProperty] public double SeedExposureSeconds { get => _seedExposureSeconds; set { _seedExposureSeconds = value; RaisePropertyChanged(); } }
+        private double _seedExposureSeconds = 0;
 
         /// <summary>Max measure-and-adjust passes before falling back to the seed.</summary>
-        [JsonProperty] public int MaxIterations { get; set; } = 6;
+        [JsonProperty] public int MaxIterations { get => _maxIterations; set { _maxIterations = value; RaisePropertyChanged(); } }
+        private int _maxIterations = 6;
 
-        [JsonProperty] public double MinExposureSeconds { get; set; } = 0.1;
-        [JsonProperty] public double MaxExposureSeconds { get; set; } = 120;
+        [JsonProperty] public double MinExposureSeconds { get => _minExposureSeconds; set { _minExposureSeconds = value; RaisePropertyChanged(); } }
+        private double _minExposureSeconds = 0.1;
+        [JsonProperty] public double MaxExposureSeconds { get => _maxExposureSeconds; set { _maxExposureSeconds = value; RaisePropertyChanged(); } }
+        private double _maxExposureSeconds = 120;
 
         // 1.3.3: SaveConfirmationImage, OutputFolder and UseGaiaProperMotion moved to the plugin page (plugin-wide).
         // Values saved in older sequences are ignored when they load.
@@ -146,7 +170,8 @@ namespace ArtTrail.OptimizeExposure {
         /// <summary>How to allow for the peak rising when the seeing improves. "Best seeing" (default)
         /// derives it from BestSeeingArcsec vs the test frame; "Multiplier" uses PeakMultiplier as-is;
         /// "Off" = no seeing allowance (the v1.1 behaviour).</summary>
-        [JsonProperty] public string SeeingHeadroomMode { get; set; } = "Best seeing";
+        [JsonProperty] public string SeeingHeadroomMode { get => _seeingHeadroomMode; set { _seeingHeadroomMode = value; RaisePropertyChanged(); } }
+        private string _seeingHeadroomMode = "Best seeing";
 
         /// <summary>The sharpest seeing (FWHM, arcsec) the site realistically delivers.
         /// 1.3.3: one decimal place.</summary>
@@ -154,30 +179,37 @@ namespace ArtTrail.OptimizeExposure {
         private double bestSeeing = 2.0;
 
         /// <summary>Used in "Multiplier" mode: how many times higher the peak may climb (1 = none).</summary>
-        [JsonProperty] public double PeakMultiplier { get; set; } = 1.5;
+        [JsonProperty] public double PeakMultiplier { get => _peakMultiplier; set { _peakMultiplier = value; RaisePropertyChanged(); } }
+        private double _peakMultiplier = 1.5;
 
         /// <summary>Hours ahead to look for the target climbing to a lower airmass. 0 = no airmass allowance.</summary>
-        [JsonProperty] public double AirmassLookAheadHours { get; set; } = 3;
+        [JsonProperty] public double AirmassLookAheadHours { get => _airmassLookAheadHours; set { _airmassLookAheadHours = value; RaisePropertyChanged(); } }
+        private double _airmassLookAheadHours = 3;
 
         /// <summary>Extinction, magnitudes per airmass. 0 = typical value for the filter's name.</summary>
-        [JsonProperty] public double ExtinctionMagPerAirmass { get; set; } = 0;
+        [JsonProperty] public double ExtinctionMagPerAirmass { get => _extinctionMagPerAirmass; set { _extinctionMagPerAirmass = value; RaisePropertyChanged(); } }
+        private double _extinctionMagPerAirmass = 0;
 
         /// <summary>The sensor's physical pixel capacity (e-) from its datasheet. 0 = not used, and full
         /// well is the ADC ceiling. When set, the LOWER of the two is used (same rule as FluxLab).</summary>
-        [JsonProperty] public double PixelFullWellElectrons { get; set; } = 0;
+        [JsonProperty] public double PixelFullWellElectrons { get => _pixelFullWellElectrons; set { _pixelFullWellElectrons = value; RaisePropertyChanged(); } }
+        private double _pixelFullWellElectrons = 0;
 
         /// <summary>Issue #2: camera gain in electrons per ADC count, used only when the frame's FITS header
         /// has no EGAIN. 0 = header only (a frame without EGAIN then fails, as before).</summary>
-        [JsonProperty] public double ManualGainEPerAdu { get; set; } = 0;
+        [JsonProperty] public double ManualGainEPerAdu { get => _manualGainEPerAdu; set { _manualGainEPerAdu = value; RaisePropertyChanged(); } }
+        private double _manualGainEPerAdu = 0;
 
         /// <summary>Comparison-star candidate window (report only): stars up to this many magnitudes BRIGHTER than the target.</summary>
         /// <summary>Opens the large-print notes window (the Notes button). Not saved with the sequence.</summary>
         [JsonIgnore] public System.Windows.Input.ICommand ShowNotesCommand => _showNotes ??= new SimpleCommand(NotesWindow.Show);
         private System.Windows.Input.ICommand? _showNotes;
 
-        [JsonProperty] public double CompWindowBrighterMag { get; set; } = 1.0;
+        [JsonProperty] public double CompWindowBrighterMag { get => _compWindowBrighterMag; set { _compWindowBrighterMag = value; RaisePropertyChanged(); } }
+        private double _compWindowBrighterMag = 1.0;
         /// <summary>Comparison-star candidate window (report only): stars up to this many magnitudes FAINTER than the target.</summary>
-        [JsonProperty] public double CompWindowFainterMag { get; set; } = 3.0;
+        [JsonProperty] public double CompWindowFainterMag { get => _compWindowFainterMag; set { _compWindowFainterMag = value; RaisePropertyChanged(); } }
+        private double _compWindowFainterMag = 3.0;
 
         // Runtime-only readout of the last run's outcome (not persisted).
         private string lastResult = "";
@@ -265,6 +297,7 @@ namespace ArtTrail.OptimizeExposure {
             Directory.CreateDirectory(tempDir);
 
             int maxIter = Math.Max(1, MaxIterations);
+            var passLog = new List<PassInfo>();   // 1.3.3: for the Headroom window
             for (int iter = 0; iter < maxIter; iter++) {
                 token.ThrowIfCancellationRequested();
                 passesRun = iter + 1;
@@ -377,6 +410,7 @@ namespace ArtTrail.OptimizeExposure {
                     var hr = ComputeHeadroom(analysis.Electrons, signalE, solve.Pixscale, targetCoords, filter?.Name);
                     double worstFrac = (skyE + signalE * hr.Total) / fwE;   // projected peak at the worst case
                     finalWorstFrac = worstFrac; finalHeadroom = hr;
+                    passLog.Add(new PassInfo(iter + 1, exp, hr.SeeingNowArcsec, achievedFrac, worstFrac, hr.Total, null));
                     finalFullWellE = fwE; finalFullWellSource = profile.FullWellSource;
 
                     // Remember this (successful) measurement for the confirmation image.
@@ -412,10 +446,12 @@ namespace ArtTrail.OptimizeExposure {
                     // Plate solve worked but the measurement cannot: another pass at the SAME exposure would
                     // fail the same way (HD 260655, 12/18: 6 identical passes per filter). Stop now.
                     lastError = ex.Message + " -- stopped after pass " + (iter + 1) + ", a repeat would fail the same way";
+                    passLog.Add(new PassInfo(iter + 1, exp, null, double.NaN, double.NaN, double.NaN, ex.Message));
                     progress?.Report(new ApplicationStatus { Status = $"Pass {iter + 1} failed: {ex.Message}", Source = Name });
                     break;
                 } catch (Exception ex) {
                     lastError = ex.Message;
+                    passLog.Add(new PassInfo(iter + 1, exp, null, double.NaN, double.NaN, double.NaN, ex.Message));
                     progress?.Report(new ApplicationStatus { Status = $"Pass {iter + 1} failed: {ex.Message}", Source = Name });
                 }
             }
@@ -462,6 +498,12 @@ namespace ArtTrail.OptimizeExposure {
                     ? $"Failed after {maxIter} passes ({lastError}) -- used seed {seed:F2}s."
                     : $"Did not converge in {maxIter} passes -- used seed {seed:F2}s.";
             }
+            try {
+                SetLastRun(new LastRunInfo(DateTime.Now, targetName, filter?.Name, targetFrac, passLog,
+                    passLog.Any(p => p.Error == null) ? finalHeadroom : null,
+                    resultExp is double ce ? ExposureRounding.Round(ce, MinExposureSeconds, MaxExposureSeconds) : null,
+                    resultExp != null && converged, outcome));
+            } catch (Exception ex) { Logger.Warning("OptimizeExposure: could not record the run for the Headroom window -- " + ex.Message); }
             Finish(progress, outcome);
         }
 
@@ -621,6 +663,14 @@ namespace ArtTrail.OptimizeExposure {
         // ── Headroom ────────────────────────────────────────────────────────────────────────────
         private HeadroomResult ComputeHeadroom(double? totalFluxE, double peakSignalE, double arcsecPerPixel,
                                                Coordinates target, string? filterName) {
+            double? seeingNow = totalFluxE is double flux && Headroom.EffectiveFwhmPx(flux, peakSignalE) is double fwhmPx
+                                && arcsecPerPixel > 0 ? fwhmPx * arcsecPerPixel : null;
+            return ComputeHeadroomFor(seeingNow, target, filterName, DateTime.UtcNow);
+        }
+
+        /// <summary>Headroom from this instruction's settings, given the star's size now (FWHM, arcsec; measured on a
+        /// test frame, or the Headroom window's example) and the target. Used by a run and by the Headroom window.</summary>
+        internal HeadroomResult ComputeHeadroomFor(double? seeingNowArcsec, Coordinates? target, string? filterName, DateTime utc) {
             // Seeing
             double seeing = 1.0; string seeingNote;
             string mode = SeeingHeadroomMode ?? "Best seeing";
@@ -629,32 +679,39 @@ namespace ArtTrail.OptimizeExposure {
             } else if (mode == "Multiplier") {
                 seeing = Math.Max(1.0, PeakMultiplier);
                 seeingNote = $"fixed multiplier {PeakMultiplier:0.0#}";
-            } else if (totalFluxE is double flux && Headroom.EffectiveFwhmPx(flux, peakSignalE) is double fwhmPx
-                       && arcsecPerPixel > 0) {
-                seeing = Headroom.SeeingFactor(fwhmPx, BestSeeingArcsec, arcsecPerPixel);
-                seeingNote = $"now {fwhmPx * arcsecPerPixel:0.0}\", best {BestSeeingArcsec:0.0}\"";
+            } else if (seeingNowArcsec is double sNow && sNow > 0) {
+                seeing = Headroom.SeeingFactor(sNow, BestSeeingArcsec, 1.0);
+                seeingNote = $"now {sNow:0.0}\", best {BestSeeingArcsec:0.0}\"";
             } else {
                 seeingNote = "couldn't estimate this frame's seeing - none applied";
             }
+            double? xNowOut = null, xMinOut = null, kOut = null;
 
             // Airmass
             double airmass = 1.0; string airmassNote;
             if (AirmassLookAheadHours <= 0) {
                 airmassNote = "off";
+            } else if (target == null) {
+                airmassNote = "no target coordinates - none applied";
             } else {
                 var astro = profileService.ActiveProfile.AstrometrySettings;
                 double k = ExtinctionMagPerAirmass > 0 ? ExtinctionMagPerAirmass : Headroom.TypicalExtinction(filterName);
+                kOut = k;
                 var jnow = target.Transform(Epoch.JNOW);   // altitude needs today's equinox, not J2000
                 var xs = Headroom.AirmassNowAndMin(jnow.RA, jnow.Dec, astro.Latitude, astro.Longitude,
-                                                   DateTime.UtcNow, AirmassLookAheadHours);
+                                                   utc, AirmassLookAheadHours);
                 if (xs is (double xNow, double xMin)) {
                     airmass = Headroom.AirmassFactor(xNow, xMin, k);
                     airmassNote = $"X {xNow:0.00} now, {xMin:0.00} lowest in {AirmassLookAheadHours:0.#}h, k {k:0.00}";
+                    xNowOut = xNow; xMinOut = xMin;
                 } else {
                     airmassNote = "target below 10 deg - none applied";
                 }
             }
-            return new HeadroomResult(seeing, airmass, seeingNote, airmassNote);
+            return new HeadroomResult(seeing, airmass, seeingNote, airmassNote) {
+                Mode = mode, SeeingNowArcsec = seeingNowArcsec, BestSeeingArcsec = BestSeeingArcsec,
+                AirmassNow = xNowOut, AirmassMin = xMinOut, ExtinctionK = kOut, LookAheadHours = AirmassLookAheadHours
+            };
         }
 
         // ── Sequence-tree helpers ────────────────────────────────────────────────────────────────

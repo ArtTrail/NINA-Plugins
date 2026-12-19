@@ -12,6 +12,8 @@
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                         <Button Content="Notes" Command="{Binding ShowNotesCommand}" Padding="14,3" FontSize="16" FontWeight="SemiBold"
                                 ToolTip="Open the plugin notes in large print: what it does, what's new, settings and known limitations." />
+                        <Button Content="Headroom" Command="{Binding ShowHeadroomCommand}" Padding="14,3" Margin="8,0,0,0" FontSize="16" FontWeight="SemiBold"
+                                ToolTip="Show the headroom picture for this instruction: a preview from its settings, or what its last run measured, pass by pass." />
                         <Button Content="Reset to defaults" Command="{Binding ResetToDefaultsCommand}" Padding="14,3" Margin="8,0,0,0"
                                 ToolTip="Replace this instruction's settings with the defaults from the plugin page (Plugins tab, Optimize Exposure for Photometry)." />
                     </StackPanel>
