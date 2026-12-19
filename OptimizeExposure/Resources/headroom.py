@@ -1,0 +1,27 @@
+import numpy as np, matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+plt.rcParams.update({"font.family":"Segoe UI","font.size":17})
+bg="#1e2228"; fg="#e6e6e6"
+fig,ax=plt.subplots(figsize=(14,7.6),dpi=100); fig.patch.set_facecolor(bg); ax.set_facecolor(bg)
+x=np.linspace(-6,6,600)
+def prof(fwhm,peak): s=fwhm/2.3548; return peak*np.exp(-x**2/(2*s*s))
+now=prof(2.8,20); sharp=prof(2.0,20*1.96); both=prof(2.0,20*1.96*1.07)
+ax.axhline(100,color="#ff5a5a",lw=2.5); ax.text(5.9,102,"Full well - pixel saturates, measurement ruined",color="#ff5a5a",ha="right",va="bottom")
+ax.axhline(42,color="#ffc845",lw=1.5,ls="--"); ax.text(5.9,43.5,"Your Target peak (42%)",color="#ffc845",ha="right",va="bottom")
+ax.fill_between(x,now,color="#5ab4ff",alpha=.18)
+ax.plot(x,now,color="#5ab4ff",lw=3,label="Test frame now: seeing 2.8\"  ->  peak 20%")
+ax.plot(x,sharp,color="#c88cff",lw=3,label="Later, seeing sharpens to 2.0\"  ->  peak x1.96 = 39%")
+ax.plot(x,both,color="#50e678",lw=3,ls="-",label="...and the target climbs (lower airmass) x1.07  ->  42%")
+ax.annotate("",xy=(0,41),xytext=(0,21),arrowprops=dict(arrowstyle="-|>",color=fg,lw=2.5,mutation_scale=25))
+ax.text(2.1,30,"headroom x2.10",color=fg,va="center",fontsize=18,fontweight="bold")
+ax.annotate("",xy=(0.15,30),xytext=(2.0,30),arrowprops=dict(arrowstyle="-",color=fg,lw=1,ls=":"))
+ax.text(0.6,71,"Same star, same total light. Sharper seeing\nsqueezes it into fewer pixels, so the\nbrightest pixel climbs.\n\nThe plugin sets the exposure so the WORST\ncase (green) lands on your Target peak.",
+        color=fg,va="center",fontsize=16)
+ax.set_xlim(-6,6); ax.set_ylim(0,112)
+ax.set_xlabel("Distance from the star's centre (arcsec)",color=fg); ax.set_ylabel("Pixel brightness (% of full well)",color=fg)
+ax.tick_params(colors=fg)
+for s in ax.spines.values(): s.set_color("#666")
+leg=ax.legend(loc="upper left",bbox_to_anchor=(0,0.86),frameon=False,labelcolor=fg,fontsize=15)
+ax.set_title("Why the plugin leaves headroom",color=fg,fontsize=22,fontweight="bold",pad=14)
+fig.tight_layout(); fig.savefig("headroom_example.png",facecolor=bg)

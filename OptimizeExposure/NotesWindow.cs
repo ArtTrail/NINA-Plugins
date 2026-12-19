@@ -7,6 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace ArtTrail.OptimizeExposure {
 
@@ -66,6 +67,8 @@ namespace ArtTrail.OptimizeExposure {
                     doc.Blocks.Add(Inline(m.Groups[2].Value, new Paragraph { Margin = new Thickness(BaseFont * 1.0, 0, 0, 8), TextIndent = -BaseFont * 0.9 }, m.Groups[1].Value + ".  "));
                 } else {
                     doc.Blocks.Add(Inline(t, new Paragraph { Margin = new Thickness(0, 0, 0, 12) }));
+                    // 1.3.3: the headroom illustration follows the paragraph that sums up headroom.
+                    if (t.StartsWith("The plugin multiplies these into one headroom factor")) { AddPicture(doc, "OptimizeExposure.headroom.png", "Why the plugin leaves headroom"); }
                 }
             }
 
@@ -83,6 +86,41 @@ namespace ArtTrail.OptimizeExposure {
             win.Closed += (_, _) => _open = null;
             _open = win;
             win.Show();
+        }
+
+        /// <summary>Adds an embedded picture to the notes. Click it to open it full size. Never fails the window.</summary>
+        private static void AddPicture(FlowDocument doc, string resource, string title) {
+            try {
+                var bmp = LoadPicture(resource);
+                if (bmp == null) { return; }
+                var img = new Image {
+                    Source = bmp, Stretch = Stretch.Uniform, MaxWidth = 1000, HorizontalAlignment = HorizontalAlignment.Left,
+                    Cursor = Cursors.Hand, ToolTip = "Click to open full size"
+                };
+                img.MouseLeftButtonUp += (_, _) => ShowFullSize(bmp, title);
+                doc.Blocks.Add(new BlockUIContainer(img) { Margin = new Thickness(0, 4, 0, 4) });
+                doc.Blocks.Add(new Paragraph(new Run("(click the picture to enlarge)")) {
+                    FontSize = BaseFont * 0.65, Foreground = new SolidColorBrush(Color.FromRgb(170, 170, 170)), Margin = new Thickness(0, 0, 0, 14)
+                });
+            } catch { /* a missing picture must never stop the notes from opening */ }
+        }
+
+        private static BitmapImage? LoadPicture(string resource) {
+            using var s = typeof(NotesWindow).Assembly.GetManifestResourceStream(resource);
+            if (s == null) { return null; }
+            var bmp = new BitmapImage();
+            bmp.BeginInit(); bmp.CacheOption = BitmapCacheOption.OnLoad; bmp.StreamSource = s; bmp.EndInit(); bmp.Freeze();
+            return bmp;
+        }
+
+        private static void ShowFullSize(BitmapSource bmp, string title) {
+            var w = new Window {
+                Title = title, Content = new Image { Source = bmp, Stretch = Stretch.Uniform },
+                Width = bmp.PixelWidth + 40, Height = bmp.PixelHeight + 60,
+                Background = new SolidColorBrush(Color.FromRgb(30, 34, 40)), WindowStartupLocation = WindowStartupLocation.CenterScreen
+            };
+            try { w.Owner = _open; } catch { }
+            w.Show();
         }
 
         /// <summary>Adds text to a paragraph, rendering **bold** and *italic* spans.</summary>
