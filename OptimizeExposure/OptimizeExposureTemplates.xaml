@@ -116,10 +116,11 @@
         </nina:SequenceBlockView>
     </DataTemplate>
 
-    <!--  1.3.3: plugin settings page (Plugins tab). NINA finds it by the key "<plugin title>_Options".
+    <!--  1.3.3: plugin settings page (Plugins tab). NINA finds it by the key "<plugin Name>_Options", where Name is the
+          AssemblyTitle = "OptimizeExposure" (the AssemblyName; <Title> in the csproj is only the display title).
           DataContext = OptimizeExposurePlugin. NINA draws CheckBoxes as switches without their text, so every
           switch has its own TextBlock label.  -->
-    <DataTemplate x:Key="Optimize Exposure for Photometry_Options">
+    <DataTemplate x:Key="OptimizeExposure_Options">
         <StackPanel Margin="0,0,0,10">
             <TextBlock Text="Plugin-wide settings (apply to every Optimize Exposure instruction)" FontWeight="Bold" Margin="0,0,0,6" />
             <Grid>

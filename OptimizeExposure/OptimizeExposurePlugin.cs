@@ -14,7 +14,7 @@ namespace ArtTrail.OptimizeExposure {
     /// from the assembly attributes defined in OptimizeExposure.csproj.
     ///
     /// 1.3.3: also the DataContext of the plugin's settings page in the Plugins tab (the DataTemplate keyed
-    /// "Optimize Exposure for Photometry_Options" in OptimizeExposureTemplates.xaml). Every property here
+    /// "OptimizeExposure_Options" in OptimizeExposureTemplates.xaml). Every property here
     /// reads and writes the active NINA profile through <see cref="PluginSettings"/>.
     /// </summary>
     [Export(typeof(IPluginManifest))]
