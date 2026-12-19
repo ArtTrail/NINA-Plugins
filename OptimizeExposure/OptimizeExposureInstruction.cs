@@ -510,6 +510,7 @@ namespace ArtTrail.OptimizeExposure {
                     double mx = cx * scale, my = cy * scale;
                     double mr = Math.Max(apRadius * scale, 10);
                     var markerBrush = new SolidColorBrush(Color.FromRgb(60, 255, 90));
+                    var compBrush = new SolidColorBrush(Color.FromRgb(70, 200, 255));
                     var ring = new Pen(markerBrush, 2);
                     dc.DrawEllipse(null, ring, new Point(mx, my), mr, mr);
                     var tick = new Pen(markerBrush, 1.5);
@@ -532,24 +533,31 @@ namespace ArtTrail.OptimizeExposure {
                         $"Passes: {passes}" + (converged ? "" : "  (clamped at exposure limit)")
                     };
                     if (!string.IsNullOrEmpty(pmNote)) { lines.Add(pmNote); }
+                    // 1.3.3: a small ring in front of a line says which rings in the picture it describes (a legend).
+                    var legend = new Dictionary<int, Brush> { [0] = markerBrush };
                     if (comps != null) {
+                        legend[lines.Count] = compBrush;
                         // Split the one-line summary over two PNG lines so it stays readable.
                         var parts = comps.Describe().Split(" | ");
                         lines.Add(parts[0]);
                         if (parts.Length > 1) { lines.Add("   " + string.Join(" | ", parts.Skip(1))); }
                         // Small cyan rings on the candidates, so it is clear which stars were counted.
-                        var cPen = new Pen(new SolidColorBrush(Color.FromRgb(70, 200, 255)), 1.2);
+                        var cPen = new Pen(compBrush, 1.2);
                         foreach (var c in comps.Candidates) {
                             dc.DrawEllipse(null, cPen, new Point(c.X * scale, c.Y * scale), Math.Max(apRadius * scale, 6), Math.Max(apRadius * scale, 6));
                         }
                     }
                     double y = 8;
-                    foreach (var ln in lines) {
-                        var ft = new FormattedText(ln, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                    const double gutter = 24;   // room for the legend rings; every line is indented the same
+                    for (int li = 0; li < lines.Count; li++) {
+                        var ft = new FormattedText(lines[li], CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
                             new Typeface("Segoe UI"), 18, Brushes.White, 1.0);
                         dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(150, 0, 0, 0)), null,
-                            new Rect(6, y - 2, ft.Width + 10, ft.Height + 2));
-                        dc.DrawText(ft, new Point(10, y));
+                            new Rect(6, y - 2, ft.Width + gutter + 10, ft.Height + 2));
+                        if (legend.TryGetValue(li, out var lb)) {
+                            dc.DrawEllipse(null, new Pen(lb, 2), new Point(10 + gutter / 2 - 2, y + ft.Height / 2), 7, 7);
+                        }
+                        dc.DrawText(ft, new Point(10 + gutter, y));
                         y += ft.Height + 4;
                     }
                 }
