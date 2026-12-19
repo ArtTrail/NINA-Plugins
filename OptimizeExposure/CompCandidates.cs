@@ -147,15 +147,32 @@ namespace ArtTrail.OptimizeExposure {
                 if (m is not (double flux, double maxv, double sky) || flux <= 0) { continue; }
                 double dm = -2.5 * Math.Log10(flux / tFlux);
                 if (dm < -brighterMag || dm > fainterMag) { continue; }
-                if (maxv >= saturationStored) { saturated++; continue; }
+                // The star's own peak, not the aperture max: raw frames have hot pixels, and one inside a comp's
+                // aperture made it look like a very sharp star (V1298 Tau SR 12/16: 11 hot pixels > 20,000 ADU).
+                double peak = StarPeak(px, w, x, y, sky);
+                if (peak >= saturationStored) { saturated++; continue; }
                 // Worst-case peak, the same way as the target's: sky (incl. the camera's offset, left as measured)
                 // + star signal x headroom, the signal scaled to the chosen exposure.
                 double worstFrac = fullWellE > 0
-                    ? (sky + Math.Max(0, maxv - sky) * exposureScale * hr) * ePerStoredUnit / fullWellE
+                    ? (sky + Math.Max(0, peak - sky) * exposureScale * hr) * ePerStoredUnit / fullWellE
                     : double.NaN;
                 list.Add(new CompCandidate(x, y, flux * ePerStoredUnit * exposureScale, dm, worstFrac));
             }
             return new CompCandidateReport(brighterMag, fainterMag, tFlux * ePerStoredUnit * exposureScale, list, saturated);
+        }
+
+        /// <summary>Brightest pixel of the star's core (3x3 around its peak), ignoring a lone hot pixel: a star here is
+        /// many pixels wide, so its brightest pixel is never more than about twice the next one above the sky.</summary>
+        internal static double StarPeak(float[] px, int w, int x, int y, double sky) {
+            double v0 = double.MinValue, v1 = double.MinValue;
+            for (int dy = -1; dy <= 1; dy++) {
+                int r = (y + dy) * w;
+                for (int dx = -1; dx <= 1; dx++) {
+                    double v = px[r + x + dx];
+                    if (v > v0) { v1 = v0; v0 = v; } else if (v > v1) { v1 = v; }
+                }
+            }
+            return (v0 - sky) > 2 * Math.Max(0, v1 - sky) && v1 < v0 ? v1 : v0;
         }
 
         /// <summary>Sky-subtracted aperture sum (stored units), the aperture's max pixel, and the sky level per pixel.</summary>
