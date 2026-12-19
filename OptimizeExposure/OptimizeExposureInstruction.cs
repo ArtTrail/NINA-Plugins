@@ -77,7 +77,49 @@ namespace ArtTrail.OptimizeExposure {
             this.filterWheelMediator = filterWheelMediator;
             this.telescopeMediator = telescopeMediator;
             this.plateSolverFactory = plateSolverFactory;
+            try { ApplyDefaults(new PluginSettings(profileService), raise: false); } catch (Exception ex) {
+                Logger.Warning("OptimizeExposure: could not read the plugin-page defaults -- using built-in values. " + ex.Message);
+            }
         }
+
+        /// <summary>1.3.3: plugin-wide settings (Plugins tab), read fresh at run time.</summary>
+        private PluginSettings Settings => new PluginSettings(profileService);
+        private bool SaveConfirmationImage => Settings.SaveConfirmationImage;
+        private string OutputFolder => Settings.OutputFolder;
+        private bool UseGaiaProperMotion => Settings.UseGaiaProperMotion;
+
+        /// <summary>1.3.3: copy the plugin page's defaults into this instruction (new instructions, and the
+        /// "Reset to defaults" button).</summary>
+        private void ApplyDefaults(PluginSettings d, bool raise) {
+            TargetFullWellPercent = d.TargetFullWellPercent;
+            SeedExposureSeconds = d.SeedExposureSeconds;
+            MaxIterations = d.MaxIterations;
+            MinExposureSeconds = d.MinExposureSeconds;
+            MaxExposureSeconds = d.MaxExposureSeconds;
+            SeeingHeadroomMode = d.SeeingHeadroomMode;
+            BestSeeingArcsec = d.BestSeeingArcsec;
+            PeakMultiplier = d.PeakMultiplier;
+            AirmassLookAheadHours = d.AirmassLookAheadHours;
+            ExtinctionMagPerAirmass = d.ExtinctionMagPerAirmass;
+            PixelFullWellElectrons = d.PixelFullWellElectrons;
+            ManualGainEPerAdu = d.ManualGainEPerAdu;
+            CompWindowBrighterMag = d.CompWindowBrighterMag;
+            CompWindowFainterMag = d.CompWindowFainterMag;
+            if (raise) {
+                foreach (var n in new[] { nameof(TargetFullWellPercent), nameof(SeedExposureSeconds), nameof(MaxIterations),
+                        nameof(MinExposureSeconds), nameof(MaxExposureSeconds), nameof(SeeingHeadroomMode), nameof(BestSeeingArcsec),
+                        nameof(PeakMultiplier), nameof(AirmassLookAheadHours), nameof(ExtinctionMagPerAirmass),
+                        nameof(PixelFullWellElectrons), nameof(ManualGainEPerAdu), nameof(CompWindowBrighterMag), nameof(CompWindowFainterMag) }) {
+                    RaisePropertyChanged(n);
+                }
+            }
+        }
+
+        /// <summary>The "Reset to defaults" button. Not saved with the sequence.</summary>
+        [JsonIgnore] public System.Windows.Input.ICommand ResetToDefaultsCommand => _resetDefaults ??= new SimpleCommand(() => {
+            try { ApplyDefaults(Settings, raise: true); } catch (Exception ex) { Logger.Warning("OptimizeExposure: reset to defaults failed -- " + ex.Message); }
+        });
+        private System.Windows.Input.ICommand? _resetDefaults;
 
         /// <summary>Target peak signal, as a percentage of full well (~50% = best SNR with headroom).</summary>
         [JsonProperty] public double TargetFullWellPercent { get; set; } = 50;
@@ -92,26 +134,24 @@ namespace ArtTrail.OptimizeExposure {
         [JsonProperty] public double MinExposureSeconds { get; set; } = 0.1;
         [JsonProperty] public double MaxExposureSeconds { get; set; } = 120;
 
-        /// <summary>Save an annotated confirmation PNG after a successful measurement.</summary>
-        [JsonProperty] public bool SaveConfirmationImage { get; set; } = true;
-
-        /// <summary>Folder for the confirmation PNGs. Blank = the folder NINA saves this target's frames to (fallback Documents\OptimizeExposure).</summary>
-        [JsonProperty] public string OutputFolder { get; set; } = "";
+        // 1.3.3: SaveConfirmationImage, OutputFolder and UseGaiaProperMotion moved to the plugin page (plugin-wide).
+        // Values saved in older sequences are ignored when they load.
 
         // ── Headroom (v1.2.0): set the exposure safe for the BRIGHTEST the target should get during the
         //    block, not just for the moment it was measured. See Headroom.cs for the physics. ──
 
-        private static readonly string[] headroomModes = { "Best seeing", "Multiplier", "Off" };
         /// <summary>ComboBox items (instance property: WPF bindings don't resolve statics by path).</summary>
-        public string[] HeadroomModes => headroomModes;
+        public string[] HeadroomModes => PluginSettings.HeadroomModes;
 
         /// <summary>How to allow for the peak rising when the seeing improves. "Best seeing" (default)
         /// derives it from BestSeeingArcsec vs the test frame; "Multiplier" uses PeakMultiplier as-is;
         /// "Off" = no seeing allowance (the v1.1 behaviour).</summary>
         [JsonProperty] public string SeeingHeadroomMode { get; set; } = "Best seeing";
 
-        /// <summary>The sharpest seeing (FWHM, arcsec) the site realistically delivers.</summary>
-        [JsonProperty] public double BestSeeingArcsec { get; set; } = 2.0;
+        /// <summary>The sharpest seeing (FWHM, arcsec) the site realistically delivers.
+        /// 1.3.3: one decimal place.</summary>
+        [JsonProperty] public double BestSeeingArcsec { get => bestSeeing; set { bestSeeing = PluginSettings.RoundSeeing(value); RaisePropertyChanged(); } }
+        private double bestSeeing = 2.0;
 
         /// <summary>Used in "Multiplier" mode: how many times higher the peak may climb (1 = none).</summary>
         [JsonProperty] public double PeakMultiplier { get; set; } = 1.5;
@@ -130,9 +170,6 @@ namespace ArtTrail.OptimizeExposure {
         /// has no EGAIN. 0 = header only (a frame without EGAIN then fails, as before).</summary>
         [JsonProperty] public double ManualGainEPerAdu { get; set; } = 0;
 
-        /// <summary>Correct the target position for the star's own motion using Gaia DR3 (looked up once per
-        /// target, then saved). Off = use the target block's coordinates as they are.</summary>
-        [JsonProperty] public bool UseGaiaProperMotion { get; set; } = true;
         /// <summary>Comparison-star candidate window (report only): stars up to this many magnitudes BRIGHTER than the target.</summary>
         /// <summary>Opens the large-print notes window (the Notes button). Not saved with the sequence.</summary>
         [JsonIgnore] public System.Windows.Input.ICommand ShowNotesCommand => _showNotes ??= new SimpleCommand(NotesWindow.Show);
@@ -529,7 +566,7 @@ namespace ArtTrail.OptimizeExposure {
         }
 
         /// <summary>
-        /// Where the confirmation PNG goes. Priority: the instruction's Output folder if set; else the folder
+        /// Where the confirmation PNG goes. Priority: the plugin page's PNG folder if set; else the folder
         /// NINA will save this target's frames into, resolved with NINA's OWN file-pattern engine from the
         /// active profile (Options > Imaging > Image file pattern) -- e.g. "D:\NINA Acquisitions\HD 189733 b\
         /// 2026-12-11\LIGHT\R". NINA only creates that folder when it saves the first frame, which comes AFTER
@@ -662,13 +699,16 @@ namespace ArtTrail.OptimizeExposure {
             var clone = new OptimizeExposureInstruction(profileService, cameraMediator, imagingMediator,
                 filterWheelMediator, telescopeMediator, plateSolverFactory);
             clone.CopyMetaData(this);
+            // 1.3.3: NINA makes a new instruction by cloning its sidebar prototype (no parent). The constructor
+            // has already given the clone the CURRENT plugin-page defaults; copying the prototype's values would
+            // bring back the defaults as they were when NINA started. Copies of an instruction that sits in a
+            // sequence (copy/paste, templates) keep that instruction's values.
+            if (Parent == null) { return clone; }
             clone.TargetFullWellPercent = TargetFullWellPercent;
             clone.SeedExposureSeconds = SeedExposureSeconds;
             clone.MaxIterations = MaxIterations;
             clone.MinExposureSeconds = MinExposureSeconds;
             clone.MaxExposureSeconds = MaxExposureSeconds;
-            clone.SaveConfirmationImage = SaveConfirmationImage;
-            clone.OutputFolder = OutputFolder;
             clone.SeeingHeadroomMode = SeeingHeadroomMode;
             clone.BestSeeingArcsec = BestSeeingArcsec;
             clone.PeakMultiplier = PeakMultiplier;
@@ -676,7 +716,6 @@ namespace ArtTrail.OptimizeExposure {
             clone.ExtinctionMagPerAirmass = ExtinctionMagPerAirmass;
             clone.PixelFullWellElectrons = PixelFullWellElectrons;
             clone.ManualGainEPerAdu = ManualGainEPerAdu;
-            clone.UseGaiaProperMotion = UseGaiaProperMotion;
             clone.CompWindowBrighterMag = CompWindowBrighterMag;
             clone.CompWindowFainterMag = CompWindowFainterMag;
             return clone;
