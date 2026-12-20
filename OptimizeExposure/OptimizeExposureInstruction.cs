@@ -271,7 +271,9 @@ namespace ArtTrail.OptimizeExposure {
             var binning = takeExposure.Binning ?? new BinningMode(1, 1);
             var filter = smartExposure!.GetSwitchFilter()?.Filter;
 
-            double exp = seed;
+            // Test frames use the same rounding as the final exposure (whole seconds from 10 s up), so the
+            // measured pass is the exposure that gets set.
+            double exp = ExposureRounding.Round(seed, MinExposureSeconds, MaxExposureSeconds);
             double targetFrac = Math.Clamp(TargetFullWellPercent, 1, 95) / 100.0;
             const double deadband = 0.05;
             double achievedFrac = double.NaN;
@@ -424,7 +426,7 @@ namespace ArtTrail.OptimizeExposure {
                     finalPassExp = exp; finalPerStoredUnit = perStoredUnit;
 
                     progress?.Report(new ApplicationStatus {
-                        Status = $"Peak {achievedFrac * 100:F0}% of full well now, ~{worstFrac * 100:F0}% worst case (headroom x{hr.Total:0.00}) at {exp:F2}s",
+                        Status = $"Peak {achievedFrac * 100:F0}% of full well now, projected peak ~{worstFrac * 100:F0}% (headroom x{hr.Total:0.00}) at {exp:0.##}s",
                         Source = Name
                     });
 
@@ -437,10 +439,13 @@ namespace ArtTrail.OptimizeExposure {
                     double denom = signalE * hr.Total;
                     double scale = denom > 0 ? (targetPeakE - skyE) / denom : 4.0;
                     scale = Math.Clamp(scale, 0.05, 20.0);
-                    double nextExp = Math.Clamp(exp * scale, MinExposureSeconds, MaxExposureSeconds);
+                    double rawNext = exp * scale;
+                    double nextExp = ExposureRounding.Round(Math.Clamp(rawNext, MinExposureSeconds, MaxExposureSeconds), MinExposureSeconds, MaxExposureSeconds);
 
                     if (Math.Abs(nextExp - exp) < 1e-3) {
-                        resultExp = exp; break;   // hit the exposure clamp -> best achievable
+                        // Same exposure again: either the exposure limit (best achievable), or the rounding step is
+                        // already the closest exposure to the target (converged).
+                        resultExp = exp; converged = rawNext >= MinExposureSeconds && rawNext <= MaxExposureSeconds; break;
                     }
                     exp = nextExp;
                 } catch (OperationCanceledException) {
@@ -465,7 +470,7 @@ namespace ArtTrail.OptimizeExposure {
                 // Issue #5: whole seconds from 10 s up, nearest 0.1 s below 10 s, kept inside Min/Max.
                 double good = ExposureRounding.Round(computedExp, MinExposureSeconds, MaxExposureSeconds);
                 takeExposure.ExposureTime = good;
-                string peakText = $"peak ~{achievedFrac * 100:F0}% of full well now, ~{finalWorstFrac * 100:F0}% worst case at {computedExp:0.##}s; {finalHeadroom.Describe()}";
+                string peakText = $"peak ~{achievedFrac * 100:F0}% of full well now, projected peak ~{finalWorstFrac * 100:F0}% at {computedExp:0.##}s; {finalHeadroom.Describe()}";
                 string roundedText = Math.Abs(good - computedExp) >= 0.005 ? $" (computed {computedExp:0.##}s)" : "";
                 outcome = converged
                     ? $"Converged: set {good:0.##}s{roundedText} ({peakText})."
@@ -580,8 +585,8 @@ namespace ArtTrail.OptimizeExposure {
                             ? $"Peak now: {peakFrac * 100:F0}% of full well ({fullWellE:N0} e-)"
                             : "Peak now: n/a",
                         double.IsFinite(worstFrac)
-                            ? $"Peak worst case: {worstFrac * 100:F0}% (target {targetFrac * 100:F0}%)"
-                            : "Peak worst case: n/a",
+                            ? $"Projected peak: {worstFrac * 100:F0}% (target {targetFrac * 100:F0}%)"
+                            : "Projected peak: n/a",
                         headroom.Describe(),
                         $"Passes: {passes}" + (converged ? "" : "  (clamped at exposure limit)")
                     };

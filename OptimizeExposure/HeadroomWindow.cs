@@ -13,12 +13,12 @@ namespace ArtTrail.OptimizeExposure {
 
     /// <summary>
     /// 1.3.3: the instruction's Headroom button. A small window that draws the headroom picture for THIS
-    /// instruction:
-    ///  - Preview: from the instruction's settings, an example "seeing now" the user can edit, and the real
+    /// instruction. It shows the last run if there is one, otherwise the preview (no switch between them):
+    ///  - Preview (no run yet): from the instruction's settings, an example "seeing now" the user can edit, and the real
     ///    airmass of the target block's coordinates right now (site from the NINA profile). Redraws when a
     ///    setting changes, and every minute (airmass moves).
     ///  - Last run: what the last run measured on its final test frame, plus a per-pass table (seeing,
-    ///    peak, worst case). Kept while NINA is open.
+    ///    peak, projected peak). Kept while NINA is open.
     /// One window per instruction; pressing the button again brings it to the front.
     /// </summary>
     internal static class HeadroomWindow {
@@ -49,7 +49,6 @@ namespace ArtTrail.OptimizeExposure {
         private const double Font = 18;
 
         private readonly OptimizeExposureInstruction ins;
-        private readonly RadioButton rbLast, rbPreview;
         private readonly StackPanel exampleRow;
         private readonly TextBox exampleBox;
         private readonly TextBlock header;
@@ -68,13 +67,6 @@ namespace ArtTrail.OptimizeExposure {
 
             exampleSeeing = ins.LastRun?.Final?.SeeingNowArcsec is double s && s > 0 ? Math.Round(s, 1) : 3.0;
 
-            rbLast = new RadioButton { Content = Txt("Last run (measured)"), Margin = new Thickness(0, 0, 24, 0), VerticalContentAlignment = VerticalAlignment.Center };
-            rbPreview = new RadioButton { Content = Txt("Preview with this instruction's settings"), VerticalContentAlignment = VerticalAlignment.Center };
-            rbLast.Checked += (_, _) => Redraw();
-            rbPreview.Checked += (_, _) => Redraw();
-            var modeRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
-            modeRow.Children.Add(rbLast); modeRow.Children.Add(rbPreview);
-
             exampleBox = new TextBox { Text = exampleSeeing.ToString("0.0", CultureInfo.CurrentCulture), MinWidth = 70, FontSize = Font, TextAlignment = TextAlignment.Right, Margin = new Thickness(8, 0, 0, 0) };
             exampleBox.LostFocus += (_, _) => ReadExample();
             exampleBox.KeyDown += (_, e) => { if (e.Key == Key.Enter) { ReadExample(); } };
@@ -86,7 +78,6 @@ namespace ArtTrail.OptimizeExposure {
 
             header = new TextBlock { FontSize = Font * 1.15, FontWeight = FontWeights.Bold, Foreground = Head, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) };
 
-            Children.Add(modeRow);
             Children.Add(header);
             Children.Add(exampleRow);
             Children.Add(chart);
@@ -96,10 +87,9 @@ namespace ArtTrail.OptimizeExposure {
             ins.PropertyChanged += OnSettingChanged;
             ins.LastRunChanged += OnLastRun;
             timer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
-            timer.Tick += (_, _) => { if (rbPreview.IsChecked == true) { Redraw(); } };
+            timer.Tick += (_, _) => { if (ins.LastRun == null) { Redraw(); } };   // only the preview moves with time
             timer.Start();
 
-            if (ins.LastRun != null) { rbLast.IsChecked = true; } else { rbPreview.IsChecked = true; }
             Redraw();
         }
 
@@ -110,7 +100,7 @@ namespace ArtTrail.OptimizeExposure {
         }
 
         private void OnSettingChanged(object? s, PropertyChangedEventArgs e) => Dispatcher.BeginInvoke((Action)Redraw);
-        private void OnLastRun() => Dispatcher.BeginInvoke((Action)(() => { rbLast.IsChecked = true; Redraw(); }));
+        private void OnLastRun() => Dispatcher.BeginInvoke((Action)Redraw);
 
         private void ReadExample() {
             if (double.TryParse(exampleBox.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out var v) && v > 0 && v < 30) {
@@ -122,10 +112,8 @@ namespace ArtTrail.OptimizeExposure {
 
         private void Redraw() {
             try {
-                rbLast.IsEnabled = ins.LastRun != null;
-                if (ins.LastRun == null && rbLast.IsChecked == true) { rbPreview.IsChecked = true; return; }
                 lines.Children.Clear(); passes.Children.Clear();
-                if (rbLast.IsChecked == true && ins.LastRun is LastRunInfo run) { DrawLastRun(run); } else { DrawPreview(); }
+                if (ins.LastRun is LastRunInfo run) { DrawLastRun(run); } else { DrawPreview(); }
             } catch (Exception ex) {
                 header.Text = "Could not draw the headroom picture: " + ex.Message;
             }
@@ -137,16 +125,16 @@ namespace ArtTrail.OptimizeExposure {
             var (coords, filter) = ins.PreviewInputs();
             var hr = ins.ComputeHeadroomFor(exampleSeeing, coords, filter, DateTime.UtcNow);
             double target = Math.Clamp(ins.TargetFullWellPercent, 1, 95) / 100.0;
-            header.Text = $"Preview: {ins.Parent?.Name ?? "this instruction"}" + (string.IsNullOrWhiteSpace(filter) ? "" : $" (filter {filter})") + $", at {DateTime.Now:HH:mm}";
+            header.Text = $"No run yet - preview with this instruction's settings: {ins.Parent?.Name ?? "this instruction"}" + (string.IsNullOrWhiteSpace(filter) ? "" : $" (filter {filter})") + $", at {DateTime.Now:HH:mm}";
 
             double now = target / hr.Total;
             chart.Set(new ChartModel(0, now, now * hr.Seeing, target, target, exampleSeeing, WidthAfter(hr, exampleSeeing),
-                hr.Total, "Test frame (example)", hr.Seeing > 1.0001 ? SeeingLegend(hr, true) : null, hr.Airmass > 1.0001 ? AirmassLegend(hr) : null));
+                hr.Total, NowLegend("Test frame (example)", hr), hr.Seeing > 1.0001 ? SeeingLegend(hr) : null, hr.Airmass > 1.0001 ? AirmassLegend(hr) : null));
 
             AddLine(SeeingLine(hr, measured: false));
             AddLine(AirmassLine(hr, filter, coords != null));
-            AddLine($"Headroom x{hr.Total:0.00} = seeing x{hr.Seeing:0.00} * airmass x{hr.Airmass:0.00}", bold: true);
-            AddLine($"So the test frame should show a peak of about {now * 100:0}% of full well, and the worst case lands on your Target peak of {target * 100:0}%.");
+            AddLine($"Peak rise x{hr.Total:0.00} = seeing x{hr.Seeing:0.00} * airmass x{hr.Airmass:0.00}", bold: true);
+            AddLine($"So the test frame should show a peak of about {now * 100:0}% of full well, and the projected peak lands on your Target peak of {target * 100:0}%.");
             if (TargetPeakAdvice.IsHigh(ins.TargetFullWellPercent)) { AddLine("Target peak " + $"{ins.TargetFullWellPercent:0.#}% is high. " + TargetPeakAdvice.Text, warn: true); }
             AddLine("The picture shows the star's light above the sky. It redraws when you change a setting, and every minute (the airmass changes).", dim: true);
         }
@@ -165,14 +153,14 @@ namespace ArtTrail.OptimizeExposure {
                 if (total <= 1.0001) { sky = 0; signal = P; }
                 double seeingNow = hr.SeeingNowArcsec ?? exampleSeeing;
                 chart.Set(new ChartModel(sky, P, sky + signal * hr.Seeing, W, run.TargetFrac, seeingNow, WidthAfter(hr, seeingNow),
-                    total, $"Pass {last.Pass} (measured)", hr.Seeing > 1.0001 ? SeeingLegend(hr, false) : null, hr.Airmass > 1.0001 ? AirmassLegend(hr) : null));
+                    total, NowLegend($"Pass {last.Pass}, measured", hr), hr.Seeing > 1.0001 ? SeeingLegend(hr) : null, hr.Airmass > 1.0001 ? AirmassLegend(hr) : null));
                 chart.Visibility = Visibility.Visible;
                 AddLine(SeeingLine(hr, measured: true));
                 AddLine(AirmassLine(hr, run.Filter, true));
-                AddLine($"Headroom x{total:0.00} = seeing x{hr.Seeing:0.00} * airmass x{hr.Airmass:0.00}", bold: true);
-                AddLine($"Pass {last.Pass} peak {P * 100:0}% of full well now, {W * 100:0}% worst case (Target peak {run.TargetFrac * 100:0}%).");
+                AddLine($"Peak rise x{total:0.00} = seeing x{hr.Seeing:0.00} * airmass x{hr.Airmass:0.00}", bold: true);
+                AddLine($"Pass {last.Pass} peak {P * 100:0}% of full well now, projected peak {W * 100:0}% (Target peak {run.TargetFrac * 100:0}%).");
                 if (!string.IsNullOrEmpty(run.CompWarning)) { AddLine(run.CompWarning!, warn: true); }
-                AddLine("These are the values the run used. Settings changed since then do not change this picture - use Preview for that.", dim: true);
+                AddLine("These are the values the last run used.", dim: true);
             } else {
                 chart.Visibility = Visibility.Collapsed;
                 AddLine("No test frame was measured, so there is no headroom picture for this run.");
@@ -184,7 +172,7 @@ namespace ArtTrail.OptimizeExposure {
         private void BuildPassTable(LastRunInfo run) {
             passes.Children.Add(new TextBlock { Text = "Test frames (passes)", FontWeight = FontWeights.Bold, Foreground = Head, Margin = new Thickness(0, 12, 0, 4) });
             var g = new Grid();
-            string[] heads = { "Pass", "Exposure", "Seeing (measured)", "Peak now", "Worst case", "Headroom" };
+            string[] heads = { "Pass", "Exposure", "Seeing (measured)", "Peak now", "Projected peak", "Peak rise" };
             foreach (var _ in heads) { g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); }
             g.RowDefinitions.Add(new RowDefinition());
             for (int c = 0; c < heads.Length; c++) { Cell(g, 0, c, heads[c], bold: true); }
@@ -211,11 +199,23 @@ namespace ArtTrail.OptimizeExposure {
         // ── Text helpers ──
         private static double WidthAfter(HeadroomResult hr, double seeingNow) => seeingNow / Math.Sqrt(Math.Max(1.0, hr.Seeing));
 
-        private static string SeeingLegend(HeadroomResult hr, bool example) => hr.Mode == "Multiplier"
-            ? $"Peak may rise x{hr.Seeing:0.00} (Multiplier)"
-            : $"Seeing sharpens to {hr.BestSeeingArcsec:0.0}\"  ->  x{hr.Seeing:0.00}";
+        // Legend rows state exactly what each curve is (its seeing and airmass); the explanation is in the lines below.
+        private static string Arcsec(double? s) => s is double v ? $"{v:0.0}\"" : "?";
+        private static string Am(double? x) => x is double v ? $"{v:0.00}" : "?";
 
-        private static string AirmassLegend(HeadroomResult hr) => $"...and lower airmass  ->  x{hr.Airmass:0.00}";
+        private static string NowLegend(string what, HeadroomResult hr) => hr.Mode == "Multiplier" || hr.SeeingNowArcsec == null
+            ? $"{what}: airmass {Am(hr.AirmassNow)}"
+            : $"{what}: seeing {Arcsec(hr.SeeingNowArcsec)}, airmass {Am(hr.AirmassNow)}";
+
+        private static string SeeingLegend(HeadroomResult hr) => hr.Mode == "Multiplier"
+            ? $"Multiplier x{hr.Seeing:0.00}, airmass {Am(hr.AirmassNow)}"
+            : $"Best seeing {Arcsec(hr.BestSeeingArcsec)}, airmass {Am(hr.AirmassNow)}";
+
+        private static string AirmassLegend(HeadroomResult hr) => hr.Mode == "Multiplier"
+            ? $"Multiplier x{hr.Seeing:0.00}, lowest airmass {Am(hr.AirmassMin)}"
+            : hr.Seeing > 1.0001
+                ? $"Best seeing {Arcsec(hr.BestSeeingArcsec)}, lowest airmass {Am(hr.AirmassMin)}"
+                : $"Seeing {Arcsec(hr.SeeingNowArcsec)}, lowest airmass {Am(hr.AirmassMin)}";
 
         private static string SeeingLine(HeadroomResult hr, bool measured) {
             string now = hr.SeeingNowArcsec is double s ? $"{s:0.0}\"" : "unknown";
@@ -253,7 +253,6 @@ namespace ArtTrail.OptimizeExposure {
             return tb;
         }
 
-        private static TextBlock Txt(string t) => new() { Text = t, FontSize = Font };
         private static Brush Frozen(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
     }
 
@@ -320,15 +319,15 @@ namespace ArtTrail.OptimizeExposure {
                     dc.DrawLine(pen, a1, new Point(a1.X + 7, a1.Y + 12));
                 }
                 var mid = P(0.15 * xHalf, (m.PeakNow + m.PeakWorst) * 50);
-                Label(dc, $"headroom x{m.Headroom:0.00}", new Point(P(0.35 * xHalf, 0).X, mid.Y), 18, Text, bold: true, vCenter: true);
+                Label(dc, $"peak rise x{m.Headroom:0.00}", new Point(P(0.35 * xHalf, 0).X, mid.Y), 18, Text, bold: true, vCenter: true);
             }
 
             // legend (top left)
             double ly = T + 30;
             LegendRow(dc, L + 14, ref ly, Blue, $"{m.NowLegend}: peak {m.PeakNow * 100:0}%");
-            if (m.SeeingLegend != null) { LegendRow(dc, L + 14, ref ly, Purple, $"{m.SeeingLegend} = {m.PeakSeeing * 100:0}%"); }
-            if (m.AirmassLegend != null) { LegendRow(dc, L + 14, ref ly, Green, $"{m.AirmassLegend} = {m.PeakWorst * 100:0}%"); }
-            else if (m.SeeingLegend == null) { LegendRow(dc, L + 14, ref ly, Green, $"Worst case = {m.PeakWorst * 100:0}% (no headroom)"); }
+            if (m.SeeingLegend != null) { LegendRow(dc, L + 14, ref ly, Purple, $"{m.SeeingLegend}: {(m.AirmassLegend == null ? "projected peak" : "peak")} {m.PeakSeeing * 100:0}%"); }
+            if (m.AirmassLegend != null) { LegendRow(dc, L + 14, ref ly, Green, $"{m.AirmassLegend}: projected peak {m.PeakWorst * 100:0}%"); }
+            else if (m.SeeingLegend == null) { LegendRow(dc, L + 14, ref ly, Green, $"Projected peak {m.PeakWorst * 100:0}% (no headroom)"); }
         }
 
         private static void Curve(DrawingContext dc, Func<double, double, Point> P, double xHalf, double sky, double peak, double fwhm, Color c, bool fill) {

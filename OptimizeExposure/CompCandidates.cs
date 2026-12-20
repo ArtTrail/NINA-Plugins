@@ -32,13 +32,13 @@ namespace ArtTrail.OptimizeExposure {
             if (risk.Count == 0 && SaturatedInWindow == 0) { return null; }
             var parts = new List<string>();
             if (risk.Count > 0) {
-                parts.Add($"{risk.Count} comp candidate{(risk.Count == 1 ? "" : "s")} may saturate in the worst case " +
+                parts.Add($"{risk.Count} comp candidate{(risk.Count == 1 ? "" : "s")} may saturate at {(risk.Count == 1 ? "its" : "their")} projected peak " +
                           $"(brightest ~{risk[0].WorstPeakFrac * 100:0}% of full well)");
             }
             if (SaturatedInWindow > 0) {
                 parts.Add($"{SaturatedInWindow} {(SaturatedInWindow == 1 ? "was" : "were")} already saturated in the test frame");
             }
-            return "Warning: " + string.Join("; ", parts) + ". VariLab drops saturated comps -- a lower Target peak would keep them.";
+            return "Warning: " + string.Join("; ", parts) + ". Saturated stars cannot be used as comps -- a lower Target peak would keep them.";
         }
 
         public double MedianElectrons {
