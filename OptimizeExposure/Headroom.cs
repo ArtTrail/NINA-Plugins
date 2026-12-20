@@ -85,24 +85,27 @@ namespace ArtTrail.OptimizeExposure {
         }
 
         /// <summary>
-        /// Typical extinction coefficients (mag per airmass) by filter name, for a low-elevation site.
-        /// Real values vary night to night and site to site; the instruction lets the user enter
-        /// their own. Unknown names (clear, luminance, custom) get a middle value.
+        /// Published sea-level extinction coefficients (mag per airmass) by filter name, used when the
+        /// user has not entered their own. V 0.25: Henden, AAVSO CCD photometry workshop ("0.25 mag/airmass
+        /// for sea level for V"). U, B, R, I: UCSB photometry handbook, standard sea-level atmosphere
+        /// (U 0.65, B 0.34, R 0.14, I 0.07; its V is 0.20). Sloan bands have no published sea-level set and
+        /// borrow the nearest Johnson-Cousins band (u=U, g=midway B/V, r=R, i=I, z=I). Unknown names
+        /// (clear, luminance, custom) get 0.20, a middle value. Real values vary by site and night.
         /// </summary>
         public static double TypicalExtinction(string? filterName) {
             string n = (filterName ?? "").ToUpperInvariant()
                 .Replace("SLOAN", "").Replace("SDSS", "").Replace("'", "").Replace("’", "")
                 .Replace(" ", "").Replace("-", "").Replace("_", "");
             return n switch {
-                "U" or "UJ" => 0.50,
-                "B" or "BJ" => 0.35,
+                "U" or "UJ" => 0.65,
+                "B" or "BJ" => 0.34,
                 "V" or "VJ" => 0.25,
-                "R" or "RC" => 0.15,
-                "I" or "IC" => 0.10,
-                "SU" or "UP" => 0.50,
+                "R" or "RC" => 0.14,
+                "I" or "IC" => 0.07,
+                "SU" or "UP" => 0.65,
                 "SG" or "G" or "GP" => 0.30,
-                "SR" or "RP" => 0.15,
-                "SI" or "IP" => 0.10,
+                "SR" or "RP" => 0.14,
+                "SI" or "IP" => 0.07,
                 "SZ" or "Z" or "ZP" => 0.07,
                 _ => 0.20,
             };

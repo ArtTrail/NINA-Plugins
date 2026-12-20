@@ -81,7 +81,7 @@
                                  Text="{Binding AirmassLookAheadHours, UpdateSourceTrigger=LostFocus}" />
 
                         <TextBlock VerticalAlignment="Center" Text="Extinction (mag/airmass, 0=by filter)" Margin="16,0,0,0"
-                                   ToolTip="How much the air dims stars per airmass, in magnitudes. 0 = use a typical value for the filter (B 0.35, V 0.25, R 0.15, I 0.10, Sloan g 0.30 / r 0.15 / i 0.10, other 0.20). Enter your own if you have measured it." />
+                                   ToolTip="How much the air dims stars per airmass, in magnitudes. 0 = use a published sea-level value for the filter: U 0.65, B 0.34, V 0.25, R 0.14, I 0.07; Sloan u 0.65, g 0.30, r 0.14, i 0.07, z 0.07 (borrowed from the nearest Johnson-Cousins band); other 0.20. Enter your own if you have measured it. Sources are in Notes." />
                         <TextBox MinWidth="35" Margin="5,0,0,0" VerticalAlignment="Center" TextAlignment="Right"
                                  Text="{Binding ExtinctionMagPerAirmass, UpdateSourceTrigger=LostFocus}" />
                     </StackPanel>
@@ -186,7 +186,7 @@
                            ToolTip="The plugin finds the highest the target gets in the next this-many hours and allows for that brightening. Set to about the length of your imaging block." />
                 <TextBox Grid.Row="8" Grid.Column="1" Margin="10,2,0,2" MinWidth="70" TextAlignment="Right" Text="{Binding AirmassLookAheadHours, UpdateSourceTrigger=LostFocus}" />
                 <TextBlock Grid.Row="9" VerticalAlignment="Center" Text="Extinction (mag/airmass, 0=by filter)"
-                           ToolTip="How much the air dims stars per airmass. 0 = a typical value for the filter (B 0.35, V 0.25, R 0.15, I 0.10, Sloan g 0.30 / r 0.15 / i 0.10, other 0.20)." />
+                           ToolTip="How much the air dims stars per airmass. 0 = a published sea-level value for the filter: U 0.65, B 0.34, V 0.25, R 0.14, I 0.07; Sloan u 0.65, g 0.30, r 0.14, i 0.07, z 0.07 (borrowed from the nearest Johnson-Cousins band); other 0.20. Sources are in Notes." />
                 <TextBox Grid.Row="9" Grid.Column="1" Margin="10,2,0,2" MinWidth="70" TextAlignment="Right" Text="{Binding ExtinctionMagPerAirmass, UpdateSourceTrigger=LostFocus}" />
                 <TextBlock Grid.Row="10" VerticalAlignment="Center" Text="Pixel full well (e-, 0=auto)"
                            ToolTip="Optional. The most electrons one pixel can physically hold, from the camera maker's datasheet. 0 = use the most the camera's ADC can record. If set, the lower of the two is used." />
