@@ -131,7 +131,14 @@ namespace ArtTrail.OptimizeExposure {
             Coordinates? c = null; string? f = null;
             try { c = RetrieveTargetContainer(Parent)?.Target?.InputCoordinates?.Coordinates; } catch { }
             try { f = FindSiblingSmartExposure()?.GetSwitchFilter()?.Filter?.Name; } catch { }
+            if (string.IsNullOrWhiteSpace(f)) { f = WheelFilterName(); }
             return (c, f);
+        }
+
+        /// <summary>The filter in the wheel right now, or null (no wheel / not connected).</summary>
+        private string? WheelFilterName() {
+            try { var n = filterWheelMediator?.GetInfo()?.SelectedFilter?.Name; return string.IsNullOrWhiteSpace(n) ? null : n; }
+            catch { return null; }
         }
 
         /// <summary>The "Reset to defaults" button. Not saved with the sequence.</summary>
@@ -270,6 +277,10 @@ namespace ArtTrail.OptimizeExposure {
             int offset = takeExposure.Offset;
             var binning = takeExposure.Binning ?? new BinningMode(1, 1);
             var filter = smartExposure!.GetSwitchFilter()?.Filter;
+            // The filter's name picks the typical extinction. When the Smart Exposure leaves its filter at
+            // "current" (a separate Switch Filter does the change), use what is in the wheel now: the test
+            // frames are taken through it. (12/19: both runs fell back to the unknown-filter 0.20.)
+            string? filterName = !string.IsNullOrWhiteSpace(filter?.Name) ? filter!.Name : WheelFilterName();
 
             // Test frames use the same rounding as the final exposure (whole seconds from 10 s up), so the
             // measured pass is the exposure that gets set.
@@ -412,7 +423,7 @@ namespace ArtTrail.OptimizeExposure {
 
                     // Headroom: how much brighter the peak may get later in the block (>= 1).
                     double signalE = Math.Max(0, peakE - skyE);
-                    var hr = ComputeHeadroom(analysis.Electrons, signalE, solve.Pixscale, targetCoords, filter?.Name);
+                    var hr = ComputeHeadroom(analysis.Electrons, signalE, solve.Pixscale, targetCoords, filterName);
                     double worstFrac = (skyE + signalE * hr.Total) / fwE;   // projected peak at the worst case
                     finalWorstFrac = worstFrac; finalHeadroom = hr;
                     passLog.Add(new PassInfo(iter + 1, exp, hr.SeeingNowArcsec, achievedFrac, worstFrac, hr.Total, null));
@@ -514,7 +525,7 @@ namespace ArtTrail.OptimizeExposure {
                     : $"Did not converge in {maxIter} passes -- used seed {seed:F2}s.";
             }
             try {
-                SetLastRun(new LastRunInfo(DateTime.Now, targetName, filter?.Name, targetFrac, passLog,
+                SetLastRun(new LastRunInfo(DateTime.Now, targetName, filterName, targetFrac, passLog,
                     passLog.Any(p => p.Error == null) ? finalHeadroom : null,
                     resultExp is double ce ? ExposureRounding.Round(ce, MinExposureSeconds, MaxExposureSeconds) : null,
                     resultExp != null && converged, outcome, compWarning));
