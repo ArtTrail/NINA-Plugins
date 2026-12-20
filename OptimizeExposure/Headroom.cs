@@ -21,7 +21,7 @@ namespace ArtTrail.OptimizeExposure {
         public static HeadroomResult None { get; } = new(1, 1, "seeing off", "airmass off");
 
         public string Describe() =>
-            $"headroom x{Total:0.00} = seeing x{Seeing:0.00} ({SeeingNote}) * airmass x{Airmass:0.00} ({AirmassNote})";
+            $"peak rise x{Total:0.00} = seeing x{Seeing:0.00} ({SeeingNote}) * airmass x{Airmass:0.00} ({AirmassNote})";
     }
 
     /// <summary>1.3.3: one test frame of a run, for the Headroom window. Error != null = the pass failed.</summary>

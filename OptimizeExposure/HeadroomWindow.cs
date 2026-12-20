@@ -232,7 +232,7 @@ namespace ArtTrail.OptimizeExposure {
 
         private static string AirmassLine(HeadroomResult hr, string? filter, bool haveCoords) {
             if (hr.AirmassNow is double xn && hr.AirmassMin is double xm) {
-                string k = hr.ExtinctionK is double kk ? $"k {kk:0.00}" + (string.IsNullOrWhiteSpace(filter) ? "" : $" ({filter})") : "";
+                string k = hr.ExtinctionK is double kk ? $"extinction {kk:0.00} mag/airmass" + (string.IsNullOrWhiteSpace(filter) ? "" : $" ({filter})") : "";
                 return xm >= xn - 1e-4
                     ? $"Airmass: {xn:0.00} now and not getting lower in the next {hr.LookAheadHours:0.#} h - x1.00."
                     : $"Airmass: {xn:0.00} now  ->  {xm:0.00} lowest in the next {hr.LookAheadHours:0.#} h, {k} = x{hr.Airmass:0.00}";

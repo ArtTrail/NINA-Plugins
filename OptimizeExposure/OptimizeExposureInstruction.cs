@@ -426,7 +426,7 @@ namespace ArtTrail.OptimizeExposure {
                     finalPassExp = exp; finalPerStoredUnit = perStoredUnit;
 
                     progress?.Report(new ApplicationStatus {
-                        Status = $"Peak {achievedFrac * 100:F0}% of full well now, projected peak ~{worstFrac * 100:F0}% (headroom x{hr.Total:0.00}) at {exp:0.##}s",
+                        Status = $"Peak {achievedFrac * 100:F0}% of full well now, projected peak ~{worstFrac * 100:F0}% (peak rise x{hr.Total:0.00}) at {exp:0.##}s",
                         Source = Name
                     });
 
@@ -488,7 +488,7 @@ namespace ArtTrail.OptimizeExposure {
                         if (comps != null) { Logger.Info("OptimizeExposure: " + comps.Describe() + "  [estimate at the chosen exposure; the real comps are picked later]"); }
                         compWarning = comps?.SaturationWarning();
                         if (compWarning != null) {
-                            Logger.Warning("OptimizeExposure: " + compWarning + $" [Target peak {TargetFullWellPercent:0.#}%, headroom x{finalHeadroom.Total:0.00}]");
+                            Logger.Warning("OptimizeExposure: " + compWarning + $" [Target peak {TargetFullWellPercent:0.#}%, peak rise x{finalHeadroom.Total:0.00}]");
                             outcome += "  " + compWarning;
                         }
                     } catch (Exception ex) {
@@ -708,7 +708,7 @@ namespace ArtTrail.OptimizeExposure {
                 seeingNote = $"fixed multiplier {PeakMultiplier:0.0#}";
             } else if (seeingNowArcsec is double sNow && sNow > 0) {
                 seeing = Headroom.SeeingFactor(sNow, BestSeeingArcsec, 1.0);
-                seeingNote = $"now {sNow:0.0}\", best {BestSeeingArcsec:0.0}\"";
+                seeingNote = $"{sNow:0.0}\" now -> Best seeing {BestSeeingArcsec:0.0}\"";
             } else {
                 seeingNote = "couldn't estimate this frame's seeing - none applied";
             }
@@ -729,7 +729,7 @@ namespace ArtTrail.OptimizeExposure {
                                                    utc, AirmassLookAheadHours);
                 if (xs is (double xNow, double xMin)) {
                     airmass = Headroom.AirmassFactor(xNow, xMin, k);
-                    airmassNote = $"X {xNow:0.00} now, {xMin:0.00} lowest in {AirmassLookAheadHours:0.#}h, k {k:0.00}";
+                    airmassNote = $"airmass {xNow:0.00} now -> {xMin:0.00} lowest in next {AirmassLookAheadHours:0.#} h, extinction {k:0.00} mag/airmass";
                     xNowOut = xNow; xMinOut = xMin;
                 } else {
                     airmassNote = "target below 10 deg - none applied";
