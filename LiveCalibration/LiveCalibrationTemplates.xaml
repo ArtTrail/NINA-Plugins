@@ -1,0 +1,116 @@
+<ResourceDictionary
+    x:Class="ArtTrail.LiveCalibration.LiveCalibrationTemplates"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="clr-namespace:ArtTrail.LiveCalibration"
+    xmlns:nina="clr-namespace:NINA.View.Sequencer;assembly=NINA.Sequencer">
+
+    <!--  Result line under each instruction: orange when the last run reported a problem.  -->
+    <Style x:Key="LiveCalResult" TargetType="TextBlock">
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="Margin" Value="0,4,0,0" />
+        <Setter Property="MaxWidth" Value="900" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+        <Setter Property="Text" Value="{Binding LastResult}" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding LastOk}" Value="False">
+                <Setter Property="Foreground" Value="#FFFF9628" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding LastResult}" Value="">
+                <Setter Property="Visibility" Value="Collapsed" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <!--  Orange note while Output folder is empty (the instruction would not start a session).  -->
+    <Style x:Key="LiveCalOutputMissing" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="#FFFF9628" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Text" Value="Enter an Output folder - without one FITS Calibrator is not asked to watch this target." />
+        <Setter Property="Visibility" Value="Collapsed" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding OutputMissing}" Value="True">
+                <Setter Property="Visibility" Value="Visible" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <DataTemplate DataType="{x:Type local:StartMonitoringInstruction}">
+        <nina:SequenceBlockView>
+            <nina:SequenceBlockView.SequenceItemContent>
+                <StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" MinWidth="200" MaxWidth="700" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" VerticalAlignment="Center" Text="Watch folder"
+                                   ToolTip="The folder FITS Calibrator watches, with all its subfolders (NINA puts frames in date and filter folders). Leave blank to use this target's folder from NINA's image file settings (Options > Imaging), shown below the box." />
+                        <TextBox Grid.Row="0" Grid.Column="1" Margin="8,2,0,2" VerticalAlignment="Center"
+                                 Text="{Binding WatchFolder, UpdateSourceTrigger=LostFocus}" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" Margin="8,0,0,2" Opacity="0.8" TextWrapping="Wrap" Text="{Binding WatchFolderHint}" />
+                        <TextBlock Grid.Row="2" VerticalAlignment="Center" Text="Output folder"
+                                   ToolTip="Where FITS Calibrator writes this target's calibrated frames. Required." />
+                        <TextBox Grid.Row="2" Grid.Column="1" Margin="8,2,0,2" VerticalAlignment="Center"
+                                 Text="{Binding OutputFolder, UpdateSourceTrigger=LostFocus}" />
+                    </Grid>
+                    <TextBlock Style="{StaticResource LiveCalOutputMissing}" Margin="0,2,0,0" TextWrapping="Wrap" MaxWidth="900" HorizontalAlignment="Left" />
+                    <TextBlock Style="{StaticResource LiveCalResult}" />
+                </StackPanel>
+            </nina:SequenceBlockView.SequenceItemContent>
+        </nina:SequenceBlockView>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type local:EndSessionInstruction}">
+        <nina:SequenceBlockView>
+            <nina:SequenceBlockView.SequenceItemContent>
+                <StackPanel>
+                    <TextBlock Opacity="0.8" TextWrapping="Wrap" MaxWidth="900" HorizontalAlignment="Left"
+                               Text="Ends the session started by Start FITS Calibrator Monitoring in this block. The sequence does not wait; FITS Calibrator finishes the frames it has." />
+                    <TextBlock Style="{StaticResource LiveCalResult}" />
+                </StackPanel>
+            </nina:SequenceBlockView.SequenceItemContent>
+        </nina:SequenceBlockView>
+    </DataTemplate>
+
+    <!--  Settings page (Plugins tab). NINA finds it by "<AssemblyName>_Options"; DataContext = LiveCalibrationPlugin.
+          NINA draws CheckBoxes as switches without their text, so each has its own TextBlock label.  -->
+    <DataTemplate x:Key="LiveCalibration_Options">
+        <StackPanel Margin="0,0,0,10">
+            <TextBlock Text="FITS Calibrator connection (Orbit, this PC)" FontWeight="Bold" Margin="0,0,0,6" />
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition /><RowDefinition /><RowDefinition />
+                </Grid.RowDefinitions>
+                <TextBlock Grid.Row="0" VerticalAlignment="Center" Text="Start FITS Calibrator if it isn't running"
+                           ToolTip="Start FITS Calibrator when an instruction needs it and it is not running. Works once FITS Calibrator has been run with Orbit connections allowed on this PC." />
+                <CheckBox Grid.Row="0" Grid.Column="1" Margin="10,3,0,3" VerticalAlignment="Center" IsChecked="{Binding StartIfNotRunning}" />
+                <TextBlock Grid.Row="1" VerticalAlignment="Center" Text="Wait for it to start (s)"
+                           ToolTip="How long to wait for a started FITS Calibrator to come up on Orbit (5-600)." />
+                <TextBox Grid.Row="1" Grid.Column="1" Margin="10,3,0,3" MinWidth="60" VerticalAlignment="Center" TextAlignment="Right"
+                         Text="{Binding StartWaitSeconds, UpdateSourceTrigger=LostFocus}" />
+                <TextBlock Grid.Row="2" VerticalAlignment="Center" Text="Reply timeout (s)"
+                           ToolTip="How long one request may take before FITS Calibrator counts as not answering (2-120)." />
+                <TextBox Grid.Row="2" Grid.Column="1" Margin="10,3,0,3" MinWidth="60" VerticalAlignment="Center" TextAlignment="Right"
+                         Text="{Binding ReplyTimeoutSeconds, UpdateSourceTrigger=LostFocus}" />
+            </Grid>
+            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                <Button Content="Test connection" Command="{Binding TestConnectionCommand}" Padding="14,3"
+                        ToolTip="Check that FITS Calibrator answers on Orbit and offers live calibration sessions. Starts it if the setting above is on." />
+            </StackPanel>
+            <TextBlock Text="{Binding TestResult}" TextWrapping="Wrap" MaxWidth="700" HorizontalAlignment="Left" Margin="0,6,0,0" />
+        </StackPanel>
+    </DataTemplate>
+
+</ResourceDictionary>

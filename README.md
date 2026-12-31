@@ -107,9 +107,35 @@ picked later by the photometry software.
 
 ---
 
+## LiveCalibration
+
+Two Advanced Sequencer instructions (category **Live Calibration**) that have **FITS Calibrator**
+calibrate a target's frames while the sequence is still imaging it. They talk to FITS Calibrator
+over **Orbit**, the shared inter-app library included here as the `Orbit` submodule.
+
+- **Start FITS Calibrator Monitoring** — put it at the start of a target block. It asks FITS
+  Calibrator to watch a folder (and its subfolders) and write calibrated frames to an output folder.
+  Leave *Watch folder* blank to use the target's folder from NINA's image file pattern; *Output
+  folder* is required.
+- **End FITS Calibrator Session** — put it at the end of the same block. It tells FITS Calibrator the
+  target is done and moves on without waiting.
+- **Never fails the sequence:** if FITS Calibrator is not running, not answering or refuses, the
+  instruction shows why on the block, logs a warning, and the sequence carries on.
+- **Settings (Plugins tab):** start FITS Calibrator if it isn't running, how long to wait for it,
+  reply timeout, and a *Test connection* button.
+- **Requires** FITS Calibrator 3.2.0 or later with Orbit connections allowed. This version connects
+  to FITS Calibrator on the same PC only; connecting across the LAN is planned.
+- **Target framework:** NINA 3.2 / .NET 8 (`NINA.Plugin` 3.2.0.9001)
+- **Build:** clone with `git clone --recurse-submodules` (or run `git submodule update --init` in an
+  existing clone), then `dotnet build LiveCalibration/LiveCalibration.csproj -c Release`. The build
+  outputs `LiveCalibration.dll` and `ArtTrail.Orbit.dll`; both go in the NINA plugin folder.
+
+---
+
 ## License
 
 All plugins in this repository are released under the **MIT License** — see [LICENSE](LICENSE).
 Copyright (c) 2026 Arthur T. Trail. Each plugin's build copies `LICENSE` into its NINA plugin
 folder alongside the DLL(s); that copy also covers `FitsPhotometry.Core.dll` (from FluxLab, MIT,
-same copyright holder), which ships with OptimizeExposure.
+same copyright holder), which ships with OptimizeExposure, and `ArtTrail.Orbit.dll` (Orbit, MIT,
+same copyright holder), which ships with LiveCalibration.
