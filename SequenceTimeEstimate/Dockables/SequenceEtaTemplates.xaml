@@ -4,6 +4,8 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="clr-namespace:ArtTrail.SequenceTimeEstimate.Dockables">
 
+    <BooleanToVisibilityConverter x:Key="EtaBoolToVis" />
+
     <!--  The dockable's view is keyed by the fully-qualified VM type name + "_Dockable".  -->
     <DataTemplate x:Key="ArtTrail.SequenceTimeEstimate.Dockables.SequenceEtaDockable_Dockable">
         <ScrollViewer VerticalScrollBarVisibility="Auto">
@@ -21,6 +23,54 @@
                 </StackPanel>
                 <TextBlock Text="{Binding CurrentText}" Margin="0,4,0,0" Opacity="0.8" TextWrapping="Wrap" />
 
+                <!--  Per-target sections (one expander per target block; filters inside)  -->
+                <StackPanel Margin="0,10,0,0" Visibility="{Binding HasTargets, Converter={StaticResource EtaBoolToVis}}">
+                    <Separator Margin="0,0,0,8" />
+                    <TextBlock Text="Targets" Opacity="0.7" Margin="0,0,0,4" />
+                    <ItemsControl ItemsSource="{Binding Targets}" Grid.IsSharedSizeScope="True">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Expander IsExpanded="{Binding IsExpanded, Mode=TwoWay}" Margin="0,2,0,4"
+                                          HorizontalContentAlignment="Stretch">
+                                    <Expander.Header>
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="14"
+                                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" />
+                                            <WrapPanel>
+                                                <TextBlock Text="{Binding TimesText}" Margin="0,0,10,0" Visibility="{Binding HasTimes, Converter={StaticResource EtaBoolToVis}}" />
+                                                <TextBlock Text="{Binding DurationText}" Opacity="0.8" Margin="0,0,10,0" Visibility="{Binding HasTimes, Converter={StaticResource EtaBoolToVis}}" />
+                                                <TextBlock Text="{Binding StateText}" FontWeight="SemiBold" Visibility="{Binding HasState, Converter={StaticResource EtaBoolToVis}}" />
+                                            </WrapPanel>
+                                        </StackPanel>
+                                    </Expander.Header>
+                                    <StackPanel Margin="20,4,0,2">
+                                        <TextBlock Text="{Binding EmptyText}" Opacity="0.7" Visibility="{Binding ShowEmpty, Converter={StaticResource EtaBoolToVis}}" />
+                                        <ItemsControl ItemsSource="{Binding Filters}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Grid Margin="0,1">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" MinWidth="40" />
+                                                            <ColumnDefinition Width="Auto" SharedSizeGroup="Frames" />
+                                                            <ColumnDefinition Width="Auto" SharedSizeGroup="Time" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Grid.Column="0" Text="{Binding Filter}" TextTrimming="CharacterEllipsis"
+                                                                   ToolTip="{Binding Filter}" Margin="0,0,10,0" />
+                                                        <TextBlock Grid.Column="1" Text="{Binding FramesText}" TextAlignment="Right" Margin="0,0,10,0" />
+                                                        <TextBlock Grid.Column="2" Text="{Binding TimeText}" TextAlignment="Right" />
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <TextBlock Margin="0,4,0,0" Opacity="0.7" TextWrapping="Wrap" Visibility="{Binding HasApprox, Converter={StaticResource EtaBoolToVis}}"
+                                                   Text="≈ = a share of a time-limited loop, worked out from one simulated pass." />
+                                    </StackPanel>
+                                </Expander>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+
                 <Separator Margin="0,10,0,8" />
 
                 <!--  Tunable overhead  -->
@@ -28,7 +78,7 @@
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="60" />
+                        <ColumnDefinition Width="Auto" MinWidth="60" />
                     </Grid.ColumnDefinitions>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -49,8 +99,8 @@
                              Text="{Binding FilterChangeSeconds, UpdateSourceTrigger=PropertyChanged}" />
                 </Grid>
 
-                <TextBlock Margin="0,8,0,0" FontSize="11" Opacity="0.55" TextWrapping="Wrap"
-                           Text="Best-effort estimate. Loop-for-Time-Span blocks and fixed-count exposures are summed; autofocus / plate-solve / meridian-flip times vary, so treat the finish time as approximate." />
+                <TextBlock Margin="0,8,0,0" Opacity="0.7" TextWrapping="Wrap"
+                           Text="Best-effort estimate. Loop-for-Time-Span blocks and fixed-count exposures are summed; autofocus / plate-solve / meridian-flip times vary, so treat the finish time as approximate. Filter times are exposure + download only." />
             </StackPanel>
         </ScrollViewer>
     </DataTemplate>

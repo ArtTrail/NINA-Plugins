@@ -45,8 +45,16 @@ can't be predicted), so this is an *approximation*: it walks the sequence tree a
 per-type overhead** for autofocus / slew-and-center / filter changes (editable in the panel). While
 running it uses each Time Span's live *Remaining* and skips completed items, so it sharpens as it goes.
 
+Since v1.1.0 the panel also lists **each target block** (Deep Sky Object container) with its start → end
+clock and duration, and — in an expander — the **frames and imaging time per filter** inside it
+(exposure + download; the filter is the last *Switch Filter* before each exposure, including the one in a
+Smart Exposure). Fixed-count loops give exact counts. A *Loop for Time Span* / *Loop Until Time* doesn't
+say how many passes it makes, so its time is split by each filter's share of one simulated pass and
+marked **≈**. Exposures outside any target block count toward the total only.
+
 - **Target framework:** NINA 3.2 / .NET 8 (`NINA.Plugin` 3.2.0.9001)
 - **Build:** `dotnet build SequenceTimeEstimate/SequenceTimeEstimate.csproj -c Release`
+  (add `-p:SkipNinaDeploy=true` to build without copying into NINA's plugin folder)
 - **Use:** after install + a NINA restart, enable the **Sequence ETA** panel in the Imaging tab.
 
 ---

@@ -1,19 +1,15 @@
 using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Linq;
 using System.ComponentModel.Composition;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Threading;
-using NINA.Core.Enum;
 using NINA.Equipment.Interfaces.Mediator;
 using NINA.Equipment.Interfaces.ViewModel;
 using NINA.Profile.Interfaces;
-using NINA.Sequencer.Conditions;
-using NINA.Sequencer.Container;
 using NINA.Sequencer.Interfaces.Mediator;
-using NINA.Sequencer.SequenceItem;
-using NINA.Sequencer.SequenceItem.Imaging;
-using NINA.Sequencer.SequenceItem.Utility;
 using NINA.Sequencer.Utility;
 using NINA.WPF.Base.ViewModel;
 
@@ -32,19 +28,18 @@ namespace ArtTrail.SequenceTimeEstimate.Dockables {
 
         private readonly ISequenceMediator sequenceMediator;
         private readonly ICameraMediator cameraMediator;
+        private readonly IFilterWheelMediator filterWheelMediator;
         private readonly DispatcherTimer timer;
-
-        private bool running;
-        private double downloadSeconds;
-        private DateTime now;
 
         [ImportingConstructor]
         public SequenceEtaDockable(
                 IProfileService profileService,
                 ISequenceMediator sequenceMediator,
-                ICameraMediator cameraMediator) : base(profileService) {
+                ICameraMediator cameraMediator,
+                IFilterWheelMediator filterWheelMediator) : base(profileService) {
             this.sequenceMediator = sequenceMediator;
             this.cameraMediator = cameraMediator;
+            this.filterWheelMediator = filterWheelMediator;
 
             Title = "Sequence ETA";
             ImageGeometry = BuildClockIcon();
@@ -68,6 +63,12 @@ namespace ArtTrail.SequenceTimeEstimate.Dockables {
         private string currentText = "";
         public string CurrentText { get => currentText; private set { currentText = value; RaisePropertyChanged(); } }
 
+        /// <summary>One row per target block, in sequence order. Updated in place so open/closed state survives the 1s refresh.</summary>
+        public ObservableCollection<TargetRow> Targets { get; } = new();
+
+        private bool hasTargets;
+        public bool HasTargets { get => hasTargets; private set { if (hasTargets != value) { hasTargets = value; RaisePropertyChanged(); } } }
+
         // ── Tunable overhead (seconds) ───────────────────────────────────────────────────────────
         private int autofocusSeconds = 120;
         public int AutofocusSeconds { get => autofocusSeconds; set { autofocusSeconds = value; RaisePropertyChanged(); Recompute(); } }
@@ -83,7 +84,7 @@ namespace ArtTrail.SequenceTimeEstimate.Dockables {
             try {
                 if (sequenceMediator == null || !sequenceMediator.Initialized) {
                     StateText = "No sequence loaded";
-                    RemainingText = "--"; FinishText = "--"; CurrentText = "";
+                    RemainingText = "--"; FinishText = "--"; CurrentText = ""; ClearTargets();
                     return;
                 }
 
@@ -91,26 +92,38 @@ namespace ArtTrail.SequenceTimeEstimate.Dockables {
                 var first = targets?.FirstOrDefault();
                 if (first == null) {
                     StateText = "No targets in the advanced sequence";
-                    RemainingText = "--"; FinishText = "--"; CurrentText = "";
+                    RemainingText = "--"; FinishText = "--"; CurrentText = ""; ClearTargets();
                     return;
                 }
 
                 var root = ItemUtility.GetRootContainer(first.Parent);
                 if (root == null) {
                     StateText = "Sequence root not found";
-                    RemainingText = "--"; FinishText = "--"; CurrentText = "";
+                    RemainingText = "--"; FinishText = "--"; CurrentText = ""; ClearTargets();
                     return;
                 }
 
-                running = sequenceMediator.IsAdvancedSequenceRunning();
+                bool running = sequenceMediator.IsAdvancedSequenceRunning();
                 var dl = cameraMediator?.GetInfo()?.LastDownloadTime ?? -1;
-                downloadSeconds = dl > 0 ? dl : 0;
+                string? wheelFilter = null;
+                try {
+                    var fw = filterWheelMediator?.GetInfo();
+                    if (fw != null && fw.Connected) wheelFilter = fw.SelectedFilter?.Name;
+                } catch { /* no wheel info: fall back to "(current filter)" */ }
 
                 // Walk the tree on a simulated clock so clock-anchored steps (Wait for Time,
                 // Loop Until Time) jump to their target time instead of being summed from "now".
-                now = DateTime.Now;
-                var finish = AdvanceContainer(root, now);
+                var now = DateTime.Now;
+                var walker = new EtaWalker {
+                    Now = now,
+                    SequenceRunning = running,
+                    DownloadSeconds = dl > 0 ? dl : 0,
+                    OverheadByType = OverheadByType,
+                    StartFilter = wheelFilter,
+                };
+                var finish = walker.Walk(root);
                 var total = finish - now;
+                UpdateTargets(walker.Targets);
 
                 StateText = running ? "Running" : "Ready";
                 RemainingText = FormatDuration(total);
@@ -127,93 +140,31 @@ namespace ArtTrail.SequenceTimeEstimate.Dockables {
             }
         }
 
-        private const int MaxSimulatedIterations = 10000;
-
-        /// <summary>Clock time at which container <paramref name="c"/> finishes if it starts at <paramref name="t"/>.</summary>
-        private DateTime AdvanceContainer(ISequenceContainer c, DateTime t) {
-            var conditions = (c as SequenceContainer)?.Conditions;
-            bool isRunning = running && c.Status == SequenceEntityStatus.RUNNING;
-
-            // Loop for Time Span: wall-clock is the span itself (the body just fills it).
-            var tsc = conditions?.OfType<TimeSpanCondition>().FirstOrDefault();
-            if (tsc != null) {
-                if (isRunning) {
-                    var r = tsc.RemainingTime;
-                    return t + (r > TimeSpan.Zero ? r : TimeSpan.Zero);
-                }
-                return t + new TimeSpan(tsc.Hours, tsc.Minutes, tsc.Seconds);
-            }
-
-            // Loop Until Time: runs until a clock time; nothing to do if we are already past it.
-            var tc = conditions?.OfType<TimeCondition>().FirstOrDefault();
-            if (tc != null) {
-                var end = now + tc.RemainingTime;
-                return end > t ? end : t;
-            }
-
-            // Loop N times: run the body for each remaining iteration on the clock.
-            var lc = conditions?.OfType<LoopCondition>().FirstOrDefault();
-            if (lc != null) {
-                int remaining = Math.Min(MaxSimulatedIterations, Math.Max(0, lc.Iterations - lc.CompletedIterations));
-                for (int i = 0; i < remaining; i++) {
-                    var next = AdvanceBody(c, t);
-                    if (next <= t) break; // empty body: further passes add nothing
-                    t = next;
-                }
-                return t;
-            }
-
-            return AdvanceBody(c, t);
+        private void ClearTargets() {
+            if (Targets.Count > 0) Targets.Clear();
+            HasTargets = false;
         }
 
-        private DateTime AdvanceBody(ISequenceContainer c, DateTime t) {
-            var items = c.Items.ToList();
-            if (c is ParallelContainer) {
-                // Children run side by side: the block ends when the longest one ends.
-                var end = t;
-                foreach (var item in items) {
-                    var e = AdvanceItem(item, t);
-                    if (e > end) end = e;
+        /// <summary>
+        /// Refresh the target rows. Rows are matched by position + name, so a row keeps its
+        /// expanded/collapsed state across ticks; the list is rebuilt only when the targets change.
+        /// </summary>
+        private void UpdateTargets(List<TargetEta> fresh) {
+            bool same = fresh.Count == Targets.Count;
+            for (int i = 0; same && i < fresh.Count; i++) {
+                if (Targets[i].Name != fresh[i].Name) same = false;
+            }
+            if (!same) {
+                var wasOpen = new HashSet<string>(Targets.Where(r => r.IsExpanded).Select(r => r.Key));
+                Targets.Clear();
+                for (int i = 0; i < fresh.Count; i++) {
+                    var row = new TargetRow(fresh[i].Name, i);
+                    if (wasOpen.Contains(row.Key)) row.IsExpanded = true;
+                    Targets.Add(row);
                 }
-                return end;
             }
-            foreach (var item in items) {
-                t = AdvanceItem(item, t);
-            }
-            return t;
-        }
-
-        private DateTime AdvanceItem(ISequenceItem item, DateTime t) {
-            switch (item.Status) {
-                case SequenceEntityStatus.FINISHED:
-                case SequenceEntityStatus.SKIPPED:
-                case SequenceEntityStatus.FAILED:
-                case SequenceEntityStatus.DISABLED:
-                    return t;
-            }
-
-            if (item is ISequenceContainer c) {
-                return AdvanceContainer(c, t);
-            }
-
-            if (item is WaitForTime wft) {
-                // NINA reports this as "time from now until the target clock time" (with its own
-                // date-rollover rule). Turn that into the absolute target and jump the clock to it.
-                var target = now + wft.GetEstimatedDuration();
-                return target > t ? target : t;
-            }
-
-            if (item is TakeExposure te) {
-                double s = te.ExposureTime + downloadSeconds;
-                return t + TimeSpan.FromSeconds(Math.Max(0, s));
-            }
-
-            double overhead = OverheadByType(item.GetType().Name);
-            if (overhead > 0) {
-                return t + TimeSpan.FromSeconds(overhead);
-            }
-
-            return t + item.GetEstimatedDuration();
+            for (int i = 0; i < fresh.Count; i++) Targets[i].Update(fresh[i]);
+            HasTargets = fresh.Count > 0;
         }
 
         private double OverheadByType(string typeName) {
@@ -232,7 +183,7 @@ namespace ArtTrail.SequenceTimeEstimate.Dockables {
             return 0;
         }
 
-        private static string FormatDuration(TimeSpan t) {
+        internal static string FormatDuration(TimeSpan t) {
             if (t < TimeSpan.Zero) t = TimeSpan.Zero;
             int h = (int)t.TotalHours;
             int m = t.Minutes;

@@ -18,7 +18,7 @@
   <!-- ==== Plugin identity + manifest metadata (read by NINA's PluginBase) ==== -->
   <PropertyGroup>
     <PluginId>c4d8e2f1-6a93-4b57-8e21-3f9a7b5c1d04</PluginId>
-    <Version>1.0.2.0</Version>
+    <Version>1.1.0.0</Version>
     <AssemblyVersion>$(Version)</AssemblyVersion>
     <FileVersion>$(Version)</FileVersion>
     <Title>Sequence Time Estimate</Title>
@@ -46,13 +46,14 @@
     <AssemblyMetadata Include="Repository" Value="" />
     <AssemblyMetadata Include="Homepage" Value="" />
     <AssemblyMetadata Include="Tags" Value="sequencer,estimate,finish time,duration" />
-    <AssemblyMetadata Include="LongDescription" Value="Adds a dockable panel that walks the loaded Advanced Sequence and estimates its total duration and finish clock: summing Loop for Time Span durations, fixed-count exposures (+ download), and configurable per-type overhead for autofocus / slew-and-center / filter changes. Updates continually on a timer, both while editing and while running (counting down, leaning on each Time Span's live Remaining). A best-effort estimate, since conditional logic and variable operations cannot be predicted exactly." />
+    <AssemblyMetadata Include="LongDescription" Value="Adds a dockable panel that walks the loaded Advanced Sequence and estimates its total duration and finish clock, plus a section per target block (start, end, duration) with the frames and imaging time per filter inside it: summing Loop for Time Span durations, fixed-count exposures (+ download), and configurable per-type overhead for autofocus / slew-and-center / filter changes. Updates continually on a timer, both while editing and while running (counting down, leaning on each Time Span's live Remaining). A best-effort estimate, since conditional logic and variable operations cannot be predicted exactly." />
   </ItemGroup>
 
   <!-- ==== Deploy to the AstroProcessing PC's NINA plugins folder (own subfolder; harmless while
-       NINA runs since NINA only loads plugins at startup). WarnAndContinue if the share/DLL is busy. ==== -->
+       NINA runs since NINA only loads plugins at startup). WarnAndContinue if the share/DLL is busy.
+       Build with -p:SkipNinaDeploy=true to build without installing. ==== -->
   <Target Name="DeployToNina" AfterTargets="Build"
-          Condition="Exists('X:\Users\AstroProcessingPC\AppData\Local\NINA\Plugins\3.0.0')">
+          Condition="'$(SkipNinaDeploy)' != 'true' And Exists('X:\Users\AstroProcessingPC\AppData\Local\NINA\Plugins\3.0.0')">
     <MakeDir Directories="X:\Users\AstroProcessingPC\AppData\Local\NINA\Plugins\3.0.0\$(AssemblyName)" />
     <Copy SourceFiles="$(TargetPath);$(MSBuildThisFileDirectory)..\LICENSE"
           DestinationFolder="X:\Users\AstroProcessingPC\AppData\Local\NINA\Plugins\3.0.0\$(AssemblyName)"
