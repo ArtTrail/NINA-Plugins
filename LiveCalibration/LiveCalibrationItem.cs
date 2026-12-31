@@ -29,12 +29,8 @@ namespace ArtTrail.LiveCalibration {
         /// <summary>False when the last run reported a problem (the block shows the line in orange).</summary>
         public bool LastOk { get => lastOk; private set { lastOk = value; RaisePropertyChanged(); } }
 
-        /// <summary>The link with the current settings. Virtual so the test harness can supply its own.</summary>
-        protected virtual FitsCalibratorLink NewLink() {
-            var s = new PluginSettings(profileService);
-            return new FitsCalibratorLink(s.StartIfNotRunning, TimeSpan.FromSeconds(s.StartWaitSeconds),
-                                          TimeSpan.FromSeconds(s.ReplyTimeoutSeconds));
-        }
+        /// <summary>The link with the current settings; <paramref name="computer"/>: to that computer, whatever is set now. Virtual so the test harness can supply its own.</summary>
+        protected virtual FitsCalibratorLink NewLink(string? computer = null) => new PluginSettings(profileService).NewLink(computer);
 
         /// <summary>Show the outcome on the block, in the NINA log and in the status bar. Never throws.</summary>
         protected void Finish(IProgress<ApplicationStatus>? progress, bool ok, string message) {

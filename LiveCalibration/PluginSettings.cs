@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Text.Json;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using NINA.Profile;
@@ -28,6 +30,20 @@ namespace ArtTrail.LiveCalibration {
 
         /// <summary>How long one request may take before FITS Calibrator counts as not answering.</summary>
         public int ReplyTimeoutSeconds { get => Clamp(a.GetValueInt32(nameof(ReplyTimeoutSeconds), 15), 2, 120); set => a.SetValueInt32(nameof(ReplyTimeoutSeconds), Clamp(value, 2, 120)); }
+
+        /// <summary>Fingerprint of the paired computer FITS Calibrator runs on; "" = this PC.</summary>
+        public string Computer { get => a.GetValueString(nameof(Computer), "") ?? ""; set => a.SetValueString(nameof(Computer), value ?? ""); }
+
+        /// <summary>This PC's folders as the FITS Calibrator computer sees them.</summary>
+        public List<FolderMap> Folders {
+            get {
+                try { return JsonSerializer.Deserialize<List<FolderMap>>(a.GetValueString(nameof(Folders), "[]") ?? "[]") ?? new(); } catch (JsonException) { return new(); }
+            }
+            set => a.SetValueString(nameof(Folders), JsonSerializer.Serialize(value));
+        }
+
+        /// <param name="computer">Where FITS Calibrator is; null = as set now.</param>
+        public FitsCalibratorLink NewLink(string? computer = null) => new(StartIfNotRunning, TimeSpan.FromSeconds(StartWaitSeconds), TimeSpan.FromSeconds(ReplyTimeoutSeconds), null, computer ?? Computer, Folders);
 
         private static int Clamp(int v, int lo, int hi) => Math.Min(hi, Math.Max(lo, v));
     }

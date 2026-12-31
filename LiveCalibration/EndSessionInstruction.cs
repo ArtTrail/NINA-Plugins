@@ -34,7 +34,7 @@ namespace ArtTrail.LiveCalibration {
                 return;
             }
             string id = start.SessionId;
-            var o = await NewLink().EndSessionAsync(id, token).ConfigureAwait(false);
+            var o = await NewLink(start.SessionComputer).EndSessionAsync(id, token).ConfigureAwait(false);
             if (o.Ok) { start.SessionId = null; }
             Finish(progress, o.Ok, o.Message);
         }

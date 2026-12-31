@@ -131,8 +131,11 @@ over **Orbit**, the shared inter-app library included here as the `Orbit` submod
   instruction shows why on the block, logs a warning, and the sequence carries on.
 - **Settings (Plugins tab):** start FITS Calibrator if it isn't running, how long to wait for it,
   reply timeout, and a *Test connection* button.
-- **Requires** FITS Calibrator 3.2.0 or later with Orbit connections allowed. This version connects
-  to FITS Calibrator on the same PC only; connecting across the LAN is planned.
+- **New frames only:** frames already in the folder when the session starts are left alone.
+- **FITS Calibrator on another computer:** pair the two once with the code FITS Calibrator shows
+  (Tools > Settings > Orbit > Pair a Computer), then enter the folder NINA saves to as both computers
+  see it. FITS Calibrator must already be open there.
+- **Requires** FITS Calibrator 3.2.0 or later with Orbit connections allowed.
 - **Target framework:** NINA 3.2 / .NET 8 (`NINA.Plugin` 3.2.0.9001)
 - **Build:** clone with `git clone --recurse-submodules` (or run `git submodule update --init` in an
   existing clone), then `dotnet build LiveCalibration/LiveCalibration.csproj -c Release`. The build

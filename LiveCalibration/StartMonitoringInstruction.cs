@@ -49,6 +49,8 @@ namespace ArtTrail.LiveCalibration {
 
         /// <summary>Session id from FITS Calibrator after a successful run; read by End FITS Calibrator Session.</summary>
         internal string? SessionId { get; set; }
+        /// <summary>The computer that session is on. The setting may have changed since.</summary>
+        internal string? SessionComputer { get; private set; }
         internal DateTime StartedUtc { get; private set; }
 
         /// <summary>Shown under the Watch folder box: what will actually be watched.</summary>
@@ -86,7 +88,7 @@ namespace ArtTrail.LiveCalibration {
             // startWatch still won't open a second session on the same folders - it returns the open one.
             if (!string.IsNullOrEmpty(SessionId)) {
                 string previous = SessionId!;
-                var ended = await NewLink().EndSessionAsync(previous, token).ConfigureAwait(false);
+                var ended = await NewLink(SessionComputer).EndSessionAsync(previous, token).ConfigureAwait(false);
                 Logger.Info($"LiveCalibration: {Name}: ending the previous session {previous} before starting again: {ended.Message}");
             }
             SessionId = null;
@@ -107,9 +109,11 @@ namespace ArtTrail.LiveCalibration {
             }
 
             progress?.Report(new ApplicationStatus { Status = "Asking FITS Calibrator to watch " + watch, Source = Name });
-            var o = await NewLink().StartWatchAsync(name, watch, OutputFolder.Trim(), token).ConfigureAwait(false);
+            var link = NewLink();
+            var o = await link.StartWatchAsync(name, watch, OutputFolder.Trim(), token).ConfigureAwait(false);
             if (o.Ok) {
                 SessionId = o.SessionId;
+                SessionComputer = link.Computer;
                 StartedUtc = DateTime.UtcNow;
             }
             Finish(progress, o.Ok, o.Message);

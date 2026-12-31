@@ -60,12 +60,12 @@
                                 ToolTip="Pick the folder to watch. Opens at the folder above, or at the one a blank box would use." />
                         <TextBlock Grid.Row="1" Grid.Column="1" Margin="8,0,0,2" Opacity="0.8" TextWrapping="Wrap" Text="{Binding WatchFolderHint}" />
                         <TextBlock Grid.Row="2" VerticalAlignment="Center" Text="Output folder"
-                                   ToolTip="Where FITS Calibrator writes this target's calibrated frames. Required." />
+                                   ToolTip="Where FITS Calibrator writes this target's calibrated frames. Required. If FITS Calibrator is on another computer, this is a folder as that computer sees it; a folder of this PC listed under Folders on both computers is translated." />
                         <TextBox Grid.Row="2" Grid.Column="1" Margin="8,2,0,2" VerticalAlignment="Center"
                                  Text="{Binding OutputFolder, UpdateSourceTrigger=LostFocus}" />
                         <Button Grid.Row="2" Grid.Column="2" Margin="6,2,0,2" Padding="10,2" MinWidth="70" VerticalAlignment="Center"
                                 Content="Browse" Command="{Binding BrowseOutputFolderCommand}"
-                                ToolTip="Pick the folder for the calibrated frames." />
+                                ToolTip="Pick the folder for the calibrated frames. Shows this PC's folders: if FITS Calibrator is on another computer, type the folder as that computer sees it instead." />
                     </Grid>
                     <TextBlock Margin="0,2,0,0" Opacity="0.8" TextWrapping="Wrap" MaxWidth="900" HorizontalAlignment="Left"
                                Text="Calibrates new frames only: frames already in the watch folder (earlier nights' dated folders) are left alone." />
@@ -92,8 +92,60 @@
           NINA draws CheckBoxes as switches without their text, so each has its own TextBlock label.  -->
     <DataTemplate x:Key="LiveCalibration_Options">
         <StackPanel Margin="0,0,0,10">
-            <TextBlock Text="FITS Calibrator connection (Orbit, this PC)" FontWeight="Bold" Margin="0,0,0,6" />
-            <Grid>
+            <StackPanel.Resources>
+                <BooleanToVisibilityConverter x:Key="LiveCalShow" />
+            </StackPanel.Resources>
+            <TextBlock Text="FITS Calibrator connection (Orbit)" FontWeight="Bold" Margin="0,0,0,6" />
+            <WrapPanel Margin="0,0,0,6">
+                <TextBlock VerticalAlignment="Center" Text="FITS Calibrator runs on"
+                           ToolTip="This PC, or a computer paired below." />
+                <ComboBox Margin="10,3,0,3" MinWidth="200" ItemsSource="{Binding Places}" DisplayMemberPath="Text" SelectedItem="{Binding SelectedPlace}" />
+                <Button Margin="10,3,0,3" Padding="14,3" Content="Unpair" Command="{Binding UnpairCommand}"
+                        Visibility="{Binding IsRemote, Converter={StaticResource LiveCalShow}}"
+                        ToolTip="End the pairing with this computer, on both sides." />
+            </WrapPanel>
+
+            <TextBlock Text="Pair with another computer" FontWeight="Bold" Margin="0,6,0,4" />
+            <TextBlock TextWrapping="Wrap" MaxWidth="700" HorizontalAlignment="Left" Opacity="0.8"
+                       Text="In FITS Calibrator on the other computer: Tools > Settings > Orbit > Pair a Computer. Type the code it shows here." />
+            <WrapPanel Margin="0,4,0,0">
+                <TextBlock VerticalAlignment="Center" Text="Computer" ToolTip="Its name or IP address. Find fills this in." />
+                <ComboBox Margin="10,3,0,3" MinWidth="200" IsEditable="True" ItemsSource="{Binding FoundComputers}" Text="{Binding PairAddress, UpdateSourceTrigger=PropertyChanged}" />
+                <Button Margin="6,3,0,3" Padding="14,3" Content="Find" Command="{Binding FindCommand}" ToolTip="Look for FITS Calibrator on the network." />
+                <Border Width="16" />
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock VerticalAlignment="Center" Text="Code" />
+                    <TextBox Margin="10,3,0,3" MinWidth="130" VerticalAlignment="Center" Text="{Binding PairCode, UpdateSourceTrigger=PropertyChanged}" />
+                    <Button Margin="6,3,0,3" Padding="14,3" Content="Pair" Command="{Binding PairCommand}" />
+                </StackPanel>
+            </WrapPanel>
+            <TextBlock Text="{Binding PairResult}" TextWrapping="Wrap" MaxWidth="700" HorizontalAlignment="Left" Margin="0,4,0,0" />
+
+            <StackPanel Visibility="{Binding IsRemote, Converter={StaticResource LiveCalShow}}">
+                <TextBlock Text="Folders on both computers" FontWeight="Bold" Margin="0,10,0,4" />
+                <TextBlock TextWrapping="Wrap" MaxWidth="700" HorizontalAlignment="Left" Opacity="0.8"
+                           Text="The folder NINA saves to on this PC, and the same folder as the FITS Calibrator computer opens it: a mapped drive there (W:\NINA Acquisitions) or a network path (\\THIS-PC\share\NINA Acquisitions). Everything inside it is covered." />
+                <ItemsControl ItemsSource="{Binding Folders}" Margin="0,4,0,0" MaxWidth="900" HorizontalAlignment="Left">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <WrapPanel Margin="0,0,0,4">
+                                <StackPanel Orientation="Horizontal" Margin="0,0,12,0">
+                                    <TextBlock Width="40" VerticalAlignment="Center" Text="Here" />
+                                    <TextBox Margin="0,2,0,2" MinWidth="320" VerticalAlignment="Center" Text="{Binding Here, UpdateSourceTrigger=LostFocus}" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Width="40" VerticalAlignment="Center" Text="There" />
+                                    <TextBox Margin="0,2,0,2" MinWidth="320" VerticalAlignment="Center" Text="{Binding There, UpdateSourceTrigger=LostFocus}" />
+                                </StackPanel>
+                                <Button Margin="6,2,0,2" Padding="10,2" Content="Remove" Command="{Binding RemoveCommand}" />
+                            </WrapPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Button Content="Add Folder" Command="{Binding AddFolderCommand}" Padding="14,3" Margin="0,2,0,0" HorizontalAlignment="Left" />
+            </StackPanel>
+
+            <Grid Margin="0,10,0,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
@@ -102,7 +154,7 @@
                 <Grid.RowDefinitions>
                     <RowDefinition /><RowDefinition /><RowDefinition />
                 </Grid.RowDefinitions>
-                <TextBlock Grid.Row="0" VerticalAlignment="Center" Text="Start FITS Calibrator if it isn't running"
+                <TextBlock Grid.Row="0" VerticalAlignment="Center" Text="Start FITS Calibrator if it isn't running (this PC only)"
                            ToolTip="Start FITS Calibrator when an instruction needs it and it is not running. Works once FITS Calibrator has been run with Orbit connections allowed on this PC." />
                 <CheckBox Grid.Row="0" Grid.Column="1" Margin="10,3,0,3" VerticalAlignment="Center" IsChecked="{Binding StartIfNotRunning}" />
                 <TextBlock Grid.Row="1" VerticalAlignment="Center" Text="Wait for it to start (s)"
