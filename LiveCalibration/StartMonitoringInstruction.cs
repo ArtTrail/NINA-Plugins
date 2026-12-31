@@ -1,7 +1,10 @@
 using System;
 using System.ComponentModel.Composition;
 using System.Threading;
+using System.IO;
 using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Input;
 using Newtonsoft.Json;
 using NINA.Core.Model;
 using NINA.Core.Utility;
@@ -110,6 +113,81 @@ namespace ArtTrail.LiveCalibration {
                 StartedUtc = DateTime.UtcNow;
             }
             Finish(progress, o.Ok, o.Message);
+        }
+
+        /// <summary>Browse button next to Watch folder. Starts in the folder typed, else the one Blank would use.</summary>
+        public ICommand BrowseWatchFolderCommand => browseWatch ??= new RelayCommand(() => {
+            string? target = null;
+            try { target = DefaultWatchFolder(TargetName()); } catch (Exception) { }
+            string start = !string.IsNullOrWhiteSpace(WatchFolder) ? WatchFolder : (target ?? SafeNinaFilePath());
+            string? picked = PickFolder("Folder for FITS Calibrator to watch (subfolders included)", start);
+            if (picked == null) { return Task.CompletedTask; }
+            // The target's folder often doesn't exist yet (NINA makes it with the first frame), so the picker opens at
+            // a parent. Picking that parent would watch every target: ask first, and No keeps the target's folder.
+            if (target != null && IsStrictAncestor(picked, target)) {
+                var owner = Application.Current?.MainWindow;
+                string msg = $"{picked} holds other targets' folders too, so FITS Calibrator would calibrate all of them into this target's output folder.\n\n"
+                           + $"This target's folder is {target}. NINA creates it when the first frame is saved; leaving Watch folder blank uses it.\n\n"
+                           + "Watch the whole folder anyway?";
+                var r = owner != null
+                    ? MessageBox.Show(owner, msg, "Watch folder", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
+                    : MessageBox.Show(msg, "Watch folder", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+                if (r != MessageBoxResult.Yes) { return Task.CompletedTask; }
+            }
+            WatchFolder = picked;
+            return Task.CompletedTask;
+        });
+        private ICommand? browseWatch;
+
+        /// <summary>Browse button next to Output folder.</summary>
+        public ICommand BrowseOutputFolderCommand => browseOutput ??= new RelayCommand(() => {
+            string? picked = PickFolder("Folder for the calibrated frames", OutputFolder);
+            if (picked != null) { OutputFolder = picked; }
+            return Task.CompletedTask;
+        });
+        private ICommand? browseOutput;
+
+        private string SafeNinaFilePath() {
+            try { return profileService.ActiveProfile.ImageFileSettings.FilePath ?? ""; } catch (Exception) { return ""; }
+        }
+
+        /// <summary>Windows folder picker, opened at <paramref name="start"/> or its nearest folder that exists. Null = cancelled.</summary>
+        private static string? PickFolder(string title, string? start) {
+            var dlg = new Microsoft.Win32.OpenFolderDialog { Title = title, Multiselect = false };
+            string? initial = NearestExistingFolder(start);
+            if (initial != null) { dlg.InitialDirectory = initial; }
+            var owner = Application.Current?.MainWindow;
+            bool? ok = owner != null ? dlg.ShowDialog(owner) : dlg.ShowDialog();
+            return ok == true && !string.IsNullOrWhiteSpace(dlg.FolderName) ? dlg.FolderName : null;
+        }
+
+        /// <summary>True if <paramref name="folder"/> contains <paramref name="other"/> (and is not the same folder).</summary>
+        internal static bool IsStrictAncestor(string folder, string other) {
+            try {
+                string f = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+                string o = Path.TrimEndingDirectorySeparator(Path.GetFullPath(other));
+                if (string.Equals(f, o, StringComparison.OrdinalIgnoreCase)) { return false; }
+                string prefix = f.EndsWith(Path.DirectorySeparatorChar) ? f : f + Path.DirectorySeparatorChar;
+                return o.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+            } catch (Exception) {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// <paramref name="path"/> if it exists, else its closest parent that does (NINA makes the target folder
+        /// only when the first frame is saved). Null if none, or the path can't be read.
+        /// </summary>
+        internal static string? NearestExistingFolder(string? path) {
+            if (string.IsNullOrWhiteSpace(path)) { return null; }
+            try {
+                string? p = Path.GetFullPath(path.Trim());
+                while (!string.IsNullOrEmpty(p)) {
+                    if (Directory.Exists(p)) { return p; }
+                    p = Path.GetDirectoryName(p);
+                }
+            } catch (Exception) { }
+            return null;
         }
 
         public override object Clone() {

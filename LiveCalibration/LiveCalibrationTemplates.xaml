@@ -44,6 +44,7 @@
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" MinWidth="200" MaxWidth="700" />
+                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
@@ -54,11 +55,17 @@
                                    ToolTip="The folder FITS Calibrator watches, with all its subfolders (NINA puts frames in date and filter folders). Leave blank to use this target's folder from NINA's image file settings (Options > Imaging), shown below the box." />
                         <TextBox Grid.Row="0" Grid.Column="1" Margin="8,2,0,2" VerticalAlignment="Center"
                                  Text="{Binding WatchFolder, UpdateSourceTrigger=LostFocus}" />
+                        <Button Grid.Row="0" Grid.Column="2" Margin="6,2,0,2" Padding="10,2" MinWidth="70" VerticalAlignment="Center"
+                                Content="Browse" Command="{Binding BrowseWatchFolderCommand}"
+                                ToolTip="Pick the folder to watch. Opens at the folder above, or at the one a blank box would use." />
                         <TextBlock Grid.Row="1" Grid.Column="1" Margin="8,0,0,2" Opacity="0.8" TextWrapping="Wrap" Text="{Binding WatchFolderHint}" />
                         <TextBlock Grid.Row="2" VerticalAlignment="Center" Text="Output folder"
                                    ToolTip="Where FITS Calibrator writes this target's calibrated frames. Required." />
                         <TextBox Grid.Row="2" Grid.Column="1" Margin="8,2,0,2" VerticalAlignment="Center"
                                  Text="{Binding OutputFolder, UpdateSourceTrigger=LostFocus}" />
+                        <Button Grid.Row="2" Grid.Column="2" Margin="6,2,0,2" Padding="10,2" MinWidth="70" VerticalAlignment="Center"
+                                Content="Browse" Command="{Binding BrowseOutputFolderCommand}"
+                                ToolTip="Pick the folder for the calibrated frames." />
                     </Grid>
                     <TextBlock Style="{StaticResource LiveCalOutputMissing}" Margin="0,2,0,0" TextWrapping="Wrap" MaxWidth="900" HorizontalAlignment="Left" />
                     <TextBlock Style="{StaticResource LiveCalResult}" />
