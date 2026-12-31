@@ -37,12 +37,16 @@ namespace ArtTrail.LiveCalibration {
             => Run(Calibration.StartWatch, startIfNotRunning, ct, async peer => {
                 var r = await peer.CallAsync<StartWatchResult>(Calibration.StartWatch, Calibration.Version1, new StartWatchArgs {
                     Name = name, WatchFolder = watchFolder, OutputFolder = outputFolder, IncludeSubfolders = true,
+                    NewFramesOnly = true,   // never recalibrate earlier nights' frames under the target folder
                 }, ct).ConfigureAwait(false);
                 if (string.IsNullOrWhiteSpace(r?.SessionId)) {
                     return new LinkOutcome(false, $"{peer.Describe()} accepted but returned no session id.");
                 }
                 string summary = string.IsNullOrWhiteSpace(r.Summary) ? "" : " " + r.Summary.Trim();
-                return new LinkOutcome(true, $"{peer.Describe()} is watching {watchFolder} -> {outputFolder}.{summary}", r.SessionId);
+                string ignored = r.ExistingIgnored is int n
+                    ? $" New frames only: {n} frame{(n == 1 ? "" : "s")} already there {(n == 1 ? "is" : "are")} ignored."
+                    : " New frames only.";
+                return new LinkOutcome(true, $"{peer.Describe()} is watching {watchFolder} -> {outputFolder}.{ignored}{summary}", r.SessionId);
             });
 
         public Task<LinkOutcome> EndSessionAsync(string sessionId, CancellationToken ct)

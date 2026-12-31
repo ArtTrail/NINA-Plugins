@@ -67,6 +67,8 @@
                                 Content="Browse" Command="{Binding BrowseOutputFolderCommand}"
                                 ToolTip="Pick the folder for the calibrated frames." />
                     </Grid>
+                    <TextBlock Margin="0,2,0,0" Opacity="0.8" TextWrapping="Wrap" MaxWidth="900" HorizontalAlignment="Left"
+                               Text="Calibrates new frames only: frames already in the watch folder (earlier nights' dated folders) are left alone." />
                     <TextBlock Style="{StaticResource LiveCalOutputMissing}" Margin="0,2,0,0" TextWrapping="Wrap" MaxWidth="900" HorizontalAlignment="Left" />
                     <TextBlock Style="{StaticResource LiveCalResult}" />
                 </StackPanel>
