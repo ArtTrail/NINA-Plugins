@@ -156,9 +156,13 @@ namespace ArtTrail.LiveCalibration {
         }
 
         /// <summary>Windows folder picker, opened at <paramref name="start"/> or its nearest folder that exists. Null = cancelled.</summary>
-        private static string? PickFolder(string title, string? start) {
+        internal static string? PickFolder(string title, string? start) {
             var dlg = new Microsoft.Win32.OpenFolderDialog { Title = title, Multiselect = false };
-            string? initial = NearestExistingFolder(start);
+            // A network path is looked up in the background with a time limit: an offline computer would otherwise
+            // hold NINA's window for the network's own timeout at each folder level.
+            string? initial = start != null && start.Trim().StartsWith(@"\\", StringComparison.Ordinal)
+                ? (Task.Run(() => NearestExistingFolder(start)) is var look && look.Wait(TimeSpan.FromSeconds(2)) ? look.Result : null)
+                : NearestExistingFolder(start);
             if (initial != null) { dlg.InitialDirectory = initial; }
             var owner = Application.Current?.MainWindow;
             bool? ok = owner != null ? dlg.ShowDialog(owner) : dlg.ShowDialog();

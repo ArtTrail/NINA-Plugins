@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.ComponentModel.Composition;
+using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
@@ -117,13 +118,35 @@ namespace ArtTrail.LiveCalibration {
         }
 
         /// <summary>One line of the folder list; every change is saved.</summary>
-        public sealed class FolderRow {
+        public sealed class FolderRow : INotifyPropertyChanged {
             private readonly LiveCalibrationPlugin owner;
             private string here, there;
             public FolderRow(LiveCalibrationPlugin owner, FolderMap m) { this.owner = owner; here = m.Here; there = m.There; }
-            public string Here { get => here; set { here = value ?? ""; owner.SaveFolders(); } }
-            public string There { get => there; set { there = value ?? ""; owner.SaveFolders(); } }
+            public event PropertyChangedEventHandler? PropertyChanged;
+            public string Here { get => here; set { here = value ?? ""; owner.SaveFolders(); PropertyChanged?.Invoke(this, new(nameof(Here))); } }
+            public string There { get => there; set { there = value ?? ""; owner.SaveFolders(); PropertyChanged?.Invoke(this, new(nameof(There))); } }
             public ICommand RemoveCommand => new RelayCommand(() => { owner.Folders.Remove(this); owner.SaveFolders(); return Task.CompletedTask; });
+
+            /// <summary>Pick the folder on this PC. If There is still empty and this PC shares a folder holding it, There
+            /// is filled in with its network path (\\THIS-PC\share\...), which the other computer can open.</summary>
+            public ICommand BrowseHereCommand => new RelayCommand(() => {
+                string? picked = StartMonitoringInstruction.PickFolder("Folder on this PC (the one NINA saves to)", Here);
+                if (picked == null) { return Task.CompletedTask; }
+                // There follows Here if it is empty or was the network path of the old Here; one typed by hand stays.
+                bool follows = string.IsNullOrWhiteSpace(There)
+                            || string.Equals(Path.TrimEndingDirectorySeparator(There.Trim()), NetShares.NetworkPath(Here), StringComparison.OrdinalIgnoreCase);
+                Here = picked;
+                if (follows && NetShares.NetworkPath(picked) is { } net) { There = net; }
+                return Task.CompletedTask;
+            });
+
+            /// <summary>Pick the same folder as a network path. Opens at the network path of Here when this PC shares it.</summary>
+            public ICommand BrowseThereCommand => new RelayCommand(() => {
+                string? start = !string.IsNullOrWhiteSpace(There) ? There : NetShares.NetworkPath(Here);
+                string? picked = StartMonitoringInstruction.PickFolder("The same folder as the FITS Calibrator computer opens it (a network path)", start);
+                if (picked != null) { There = picked; }
+                return Task.CompletedTask;
+            });
         }
         public ObservableCollection<FolderRow> Folders { get; } = new();
         public ICommand AddFolderCommand => new RelayCommand(() => { Folders.Add(new FolderRow(this, new FolderMap())); return Task.CompletedTask; });

@@ -132,10 +132,14 @@
                                 <StackPanel Orientation="Horizontal" Margin="0,0,12,0">
                                     <TextBlock Width="40" VerticalAlignment="Center" Text="Here" />
                                     <TextBox Margin="0,2,0,2" MinWidth="320" VerticalAlignment="Center" Text="{Binding Here, UpdateSourceTrigger=LostFocus}" />
+                                    <Button Margin="6,2,0,2" Padding="10,2" MinWidth="70" VerticalAlignment="Center" Content="Browse" Command="{Binding BrowseHereCommand}"
+                                            ToolTip="Pick the folder on this PC. If There is empty and this PC shares the folder, There is filled in with its network path." />
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Width="40" VerticalAlignment="Center" Text="There" />
                                     <TextBox Margin="0,2,0,2" MinWidth="320" VerticalAlignment="Center" Text="{Binding There, UpdateSourceTrigger=LostFocus}" />
+                                    <Button Margin="6,2,0,2" Padding="10,2" MinWidth="70" VerticalAlignment="Center" Content="Browse" Command="{Binding BrowseThereCommand}"
+                                            ToolTip="Pick the same folder as a network path (\\THIS-PC\share\...). Opens at this PC's share of the Here folder, if it has one. A mapped drive letter of the other computer can only be typed." />
                                 </StackPanel>
                                 <Button Margin="6,2,0,2" Padding="10,2" Content="Remove" Command="{Binding RemoveCommand}" />
                             </WrapPanel>
