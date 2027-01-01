@@ -124,25 +124,31 @@
             <StackPanel Visibility="{Binding IsRemote, Converter={StaticResource LiveCalShow}}">
                 <TextBlock Text="Folders on both computers" FontWeight="Bold" Margin="0,10,0,4" />
                 <TextBlock TextWrapping="Wrap" MaxWidth="700" HorizontalAlignment="Left" Opacity="0.8"
-                           Text="The folder NINA saves to on this PC, and the same folder as the FITS Calibrator computer opens it: a mapped drive there (W:\NINA Acquisitions) or a network path (\\THIS-PC\share\NINA Acquisitions). Everything inside it is covered." />
+                           Text="FITS Calibrator is on another computer, so it needs to know how to reach the raw files NINA saves here. Give the folder NINA saves to on this PC, and the same folder as the FITS Calibrator PC sees it: a network path (\\THIS-PC\share\NINA Acquisitions) or a mapped drive there. Everything inside it is covered. This is not where calibrated frames go: that is each Start instruction's Output folder. (Not needed when FITS Calibrator is on this PC.)" />
                 <ItemsControl ItemsSource="{Binding Folders}" Margin="0,4,0,0" MaxWidth="900" HorizontalAlignment="Left">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <WrapPanel Margin="0,0,0,4">
-                                <StackPanel Orientation="Horizontal" Margin="0,0,12,0">
-                                    <TextBlock Width="40" VerticalAlignment="Center" Text="Here" />
-                                    <TextBox Margin="0,2,0,2" MinWidth="320" VerticalAlignment="Center" Text="{Binding Here, UpdateSourceTrigger=LostFocus}" />
-                                    <Button Margin="6,2,0,2" Padding="10,2" MinWidth="70" VerticalAlignment="Center" Content="Browse" Command="{Binding BrowseHereCommand}"
-                                            ToolTip="Pick the folder on this PC. If There is empty and this PC shares the folder, There is filled in with its network path." />
-                                </StackPanel>
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Width="40" VerticalAlignment="Center" Text="There" />
-                                    <TextBox Margin="0,2,0,2" MinWidth="320" VerticalAlignment="Center" Text="{Binding There, UpdateSourceTrigger=LostFocus}" />
-                                    <Button Margin="6,2,0,2" Padding="10,2" MinWidth="70" VerticalAlignment="Center" Content="Browse" Command="{Binding BrowseThereCommand}"
-                                            ToolTip="Pick the same folder as a network path (\\THIS-PC\share\...). Opens at this PC's share of the Here folder, if it has one. A mapped drive letter of the other computer can only be typed." />
-                                </StackPanel>
-                                <Button Margin="6,2,0,2" Padding="10,2" Content="Remove" Command="{Binding RemoveCommand}" />
-                            </WrapPanel>
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" MinWidth="320" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Margin="0,0,8,0" VerticalAlignment="Center" Text="Raw files (this PC)" />
+                                    <TextBox Grid.Row="0" Grid.Column="1" Margin="0,2,0,2" VerticalAlignment="Center" Text="{Binding Here, UpdateSourceTrigger=LostFocus}" />
+                                    <Button Grid.Row="0" Grid.Column="2" Margin="6,2,0,2" Padding="10,2" MinWidth="70" VerticalAlignment="Center" Content="Browse" Command="{Binding BrowseHereCommand}"
+                                            ToolTip="Pick the folder NINA saves to on this PC. If the box below is empty and this PC shares the folder, it is filled in with the folder's network path." />
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Margin="0,0,8,0" VerticalAlignment="Center" Text="Raw files (as the FITS Calibrator PC sees them)" />
+                                    <TextBox Grid.Row="1" Grid.Column="1" Margin="0,2,0,2" VerticalAlignment="Center" Text="{Binding There, UpdateSourceTrigger=LostFocus}" />
+                                    <Button Grid.Row="1" Grid.Column="2" Margin="6,2,0,2" Padding="10,2" MinWidth="70" VerticalAlignment="Center" Content="Browse" Command="{Binding BrowseThereCommand}"
+                                            ToolTip="Pick the same folder as a network path (\\THIS-PC\share\...). Opens at this PC's share of the folder above, if it has one. A drive letter mapped on the FITS Calibrator PC can only be typed." />
+                                <Button Grid.Row="0" Grid.RowSpan="2" Grid.Column="3" Margin="6,2,0,2" Padding="10,2" VerticalAlignment="Center" Content="Remove" Command="{Binding RemoveCommand}" />
+                            </Grid>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
