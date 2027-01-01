@@ -23,11 +23,10 @@
         </Style.Triggers>
     </Style>
 
-    <!--  Orange note while Output folder is empty (the instruction would not start a session).  -->
+    <!--  Note while Output folder is blank: FITS Calibrator chooses.  -->
     <Style x:Key="LiveCalOutputMissing" TargetType="TextBlock">
-        <Setter Property="Foreground" Value="#FFFF9628" />
-        <Setter Property="FontWeight" Value="SemiBold" />
-        <Setter Property="Text" Value="Enter an Output folder - without one FITS Calibrator is not asked to watch this target." />
+        <Setter Property="Opacity" Value="0.8" />
+        <Setter Property="Text" Value="Blank = FITS Calibrator's live output folder (set in FITS Calibrator), in a subfolder named after the target." />
         <Setter Property="Visibility" Value="Collapsed" />
         <Style.Triggers>
             <DataTrigger Binding="{Binding OutputMissing}" Value="True">
@@ -60,12 +59,12 @@
                                 ToolTip="Pick the folder to watch. Opens at the folder above, or at the one a blank box would use." />
                         <TextBlock Grid.Row="1" Grid.Column="1" Margin="8,0,0,2" Opacity="0.8" TextWrapping="Wrap" Text="{Binding WatchFolderHint}" />
                         <TextBlock Grid.Row="2" VerticalAlignment="Center" Text="Output folder"
-                                   ToolTip="Where FITS Calibrator writes this target's calibrated frames. Required. If FITS Calibrator is on another computer, this is a folder as that computer sees it; a folder of this PC listed under Folders on both computers is translated." />
+                                   ToolTip="Where FITS Calibrator writes this target's calibrated frames. Leave blank to use FITS Calibrator's live output folder, set in FITS Calibrator. If FITS Calibrator is on another computer, a folder typed here is read as that computer sees it." />
                         <TextBox Grid.Row="2" Grid.Column="1" Margin="8,2,0,2" VerticalAlignment="Center"
                                  Text="{Binding OutputFolder, UpdateSourceTrigger=LostFocus}" />
                         <Button Grid.Row="2" Grid.Column="2" Margin="6,2,0,2" Padding="10,2" MinWidth="70" VerticalAlignment="Center"
                                 Content="Browse" Command="{Binding BrowseOutputFolderCommand}"
-                                ToolTip="Pick the folder for the calibrated frames. Shows this PC's folders: if FITS Calibrator is on another computer, type the folder as that computer sees it instead." />
+                                ToolTip="Pick the folder for the calibrated frames. If FITS Calibrator is on another computer, the folder is filled in as that computer reaches it (through this PC's share)." />
                     </Grid>
                     <TextBlock Margin="0,2,0,0" Opacity="0.8" TextWrapping="Wrap" MaxWidth="900" HorizontalAlignment="Left"
                                Text="Calibrates new frames only: frames already in the watch folder (earlier nights' dated folders) are left alone." />
@@ -124,7 +123,7 @@
             <StackPanel Visibility="{Binding IsRemote, Converter={StaticResource LiveCalShow}}">
                 <TextBlock Text="Folders on both computers" FontWeight="Bold" Margin="0,10,0,4" />
                 <TextBlock TextWrapping="Wrap" MaxWidth="700" HorizontalAlignment="Left" Opacity="0.8"
-                           Text="FITS Calibrator is on another computer, so it needs to know how to reach the raw files NINA saves here. Give the folder NINA saves to on this PC, and the same folder as the FITS Calibrator PC sees it: a network path (\\THIS-PC\share\NINA Acquisitions) or a mapped drive there. Everything inside it is covered. This is not where calibrated frames go: that is each Start instruction's Output folder. (Not needed when FITS Calibrator is on this PC.)" />
+                           Text="Usually not needed: if the folder NINA saves to is shared on this PC, FITS Calibrator reaches the raw files through that share by itself. Add a row only to reach them another way, such as a drive letter mapped on the FITS Calibrator PC. This is not where calibrated frames go." />
                 <ItemsControl ItemsSource="{Binding Folders}" Margin="0,4,0,0" MaxWidth="900" HorizontalAlignment="Left">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>

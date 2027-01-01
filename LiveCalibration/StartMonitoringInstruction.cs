@@ -38,7 +38,8 @@ namespace ArtTrail.LiveCalibration {
         }
 
         private string outputFolder = "";
-        /// <summary>Where FITS Calibrator writes the calibrated frames. Required.</summary>
+        /// <summary>Where FITS Calibrator writes the calibrated frames. Blank = FITS Calibrator's own live output folder
+        /// setting, in a subfolder named after the target.</summary>
         [JsonProperty]
         public string OutputFolder {
             get => outputFolder;
@@ -96,10 +97,6 @@ namespace ArtTrail.LiveCalibration {
             string target = TargetName();
             string name = string.IsNullOrEmpty(target) ? (Parent?.Name ?? "NINA sequence") : target;
 
-            if (OutputMissing) {
-                Finish(progress, false, "Output folder is empty, so FITS Calibrator was not asked to watch this target.");
-                return;
-            }
             string watch;
             try {
                 watch = string.IsNullOrWhiteSpace(WatchFolder) ? DefaultWatchFolder(target) : WatchFolder.Trim();
@@ -146,7 +143,22 @@ namespace ArtTrail.LiveCalibration {
         /// <summary>Browse button next to Output folder.</summary>
         public ICommand BrowseOutputFolderCommand => browseOutput ??= new RelayCommand(() => {
             string? picked = PickFolder("Folder for the calibrated frames", OutputFolder);
-            if (picked != null) { OutputFolder = picked; }
+            if (picked == null) { return Task.CompletedTask; }
+            // The picker shows this PC's folders. With FITS Calibrator on another computer, the box gets the folder as
+            // that computer opens it (through this PC's share), so what is shown is what is sent.
+            var link = NewLink();
+            if (link.IsRemote && !picked.StartsWith(@"\\", StringComparison.Ordinal)) {
+                if (link.AsSeenThere(picked) is { } there) { picked = there; }
+                else {
+                    var owner = Application.Current?.MainWindow;
+                    string msg = $"{picked} is on this PC and isn't in a shared folder, so FITS Calibrator on the other computer can't write there.\n\n"
+                               + "Pick a shared folder, a folder on the network, or leave Output folder blank to use FITS Calibrator's live output folder.";
+                    if (owner != null) { MessageBox.Show(owner, msg, "Output folder", MessageBoxButton.OK, MessageBoxImage.Warning); }
+                    else { MessageBox.Show(msg, "Output folder", MessageBoxButton.OK, MessageBoxImage.Warning); }
+                    return Task.CompletedTask;
+                }
+            }
+            OutputFolder = picked;
             return Task.CompletedTask;
         });
         private ICommand? browseOutput;

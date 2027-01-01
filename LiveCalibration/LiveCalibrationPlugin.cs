@@ -162,12 +162,6 @@ namespace ArtTrail.LiveCalibration {
                 if (Places.All(p => p.Fingerprint != now)) { Places.Add(new Place(now, "(no longer paired)")); }
                 Folders.Clear();
                 foreach (var m in S.Folders) { Folders.Add(new FolderRow(this, m)); }
-                // One empty line to start with: the folder NINA saves to.
-                if (Folders.Count == 0) {
-                    string root = "";
-                    try { root = profileService.ActiveProfile?.ImageFileSettings?.FilePath ?? ""; } catch (Exception) { }
-                    Folders.Add(new FolderRow(this, new FolderMap { Here = root }));
-                }
             } finally { loading = false; }
         }
 

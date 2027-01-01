@@ -48,18 +48,24 @@ namespace ArtTrail.LiveCalibration {
         public Task<LinkOutcome> StartWatchAsync(string name, string watchFolder, string outputFolder, CancellationToken ct)
             => Run(Calibration.StartWatch, startIfNotRunning, ct, async peer => {
                 if (Remote) {
-                    string? there = FolderMap.Apply(maps, watchFolder) ?? (FolderMap.IsNetworkPath(watchFolder) ? watchFolder : null);
+                    string? there = RemoteFolder(maps, watchFolder);
                     if (there == null) {
                         // Sent as it is, it would mean a folder on the other computer's own drive, and be waited for all night.
-                        return new LinkOutcome(false, $"{peer.Describe()} can't use {watchFolder}, which is on this PC. Add it under Folders on both computers (Plugins > Live Calibration).");
+                        return new LinkOutcome(false, $"{peer.Describe()} can't reach {watchFolder}: it is on this PC and not in a shared folder. Share the folder NINA saves to, or add it under Folders on both computers (Plugins > Live Calibration).");
                     }
                     watchFolder = there;
-                    outputFolder = FolderMap.Apply(maps, outputFolder) ?? outputFolder;
+                    if (outputFolder.Length > 0) { outputFolder = FolderMap.Apply(maps, outputFolder) ?? outputFolder; }
                 }
-                var r = await peer.CallAsync<StartWatchResult>(Calibration.StartWatch, Calibration.Version1, new StartWatchArgs {
-                    Name = name, WatchFolder = watchFolder, OutputFolder = outputFolder, IncludeSubfolders = true,
-                    NewFramesOnly = true,   // never recalibrate earlier nights' frames under the target folder
-                }, ct).ConfigureAwait(false);
+                StartWatchResult? r;
+                try {
+                    r = await peer.CallAsync<StartWatchResult>(Calibration.StartWatch, Calibration.Version1, new StartWatchArgs {
+                        Name = name, WatchFolder = watchFolder, OutputFolder = outputFolder, IncludeSubfolders = true,
+                        NewFramesOnly = true,   // never recalibrate earlier nights' frames under the target folder
+                    }, ct).ConfigureAwait(false);
+                } catch (OrbitException ex) when (outputFolder.Length == 0 && (ex.Failure == OrbitFailure.Refused || ex.ErrorCode == OrbitErrorCodes.BadArgs)) {
+                    // An older FITS Calibrator has no live output folder setting, and refuses a blank one.
+                    return new LinkOutcome(false, $"{ex.Message} (Output folder was left blank: that needs the live output folder set in FITS Calibrator, in a version that has it. Set it there, or type an Output folder in this instruction.)");
+                }
                 if (string.IsNullOrWhiteSpace(r?.SessionId)) {
                     return new LinkOutcome(false, $"{peer.Describe()} accepted but returned no session id.");
                 }
@@ -67,8 +73,15 @@ namespace ArtTrail.LiveCalibration {
                 string ignored = r.ExistingIgnored is int n
                     ? $" New frames only: {n} frame{(n == 1 ? "" : "s")} already there {(n == 1 ? "is" : "are")} ignored."
                     : " New frames only.";
-                return new LinkOutcome(true, $"{peer.Describe()} is watching {watchFolder} -> {outputFolder}.{ignored}{summary}", r.SessionId);
+                string used = !string.IsNullOrWhiteSpace(r.OutputFolder) ? r.OutputFolder.Trim()
+                            : outputFolder.Length > 0 ? outputFolder : "its live output folder";
+                return new LinkOutcome(true, $"{peer.Describe()} is watching {watchFolder} -> {used}.{ignored}{summary}", r.SessionId);
             });
+
+        /// <summary>A folder of this PC as the other computer opens it: a Folders row first, then a path that is
+        /// already a network path, then this PC's own share of it. Null = the other computer can't reach it.</summary>
+        internal static string? RemoteFolder(IReadOnlyList<FolderMap> maps, string folder)
+            => FolderMap.Apply(maps, folder) ?? (FolderMap.IsNetworkPath(folder) ? folder : NetShares.NetworkPath(folder));
 
         public Task<LinkOutcome> EndSessionAsync(string sessionId, CancellationToken ct)
             // Never starts FITS Calibrator: a freshly started copy has no session to end.
@@ -84,6 +97,10 @@ namespace ArtTrail.LiveCalibration {
         /// <summary>The computer this link goes to (its fingerprint); "" = this PC.</summary>
         public string Computer => computer;
         private bool Remote => computer.Length > 0;
+        /// <summary>FITS Calibrator is on another computer.</summary>
+        public bool IsRemote => Remote;
+        /// <summary>A folder of this PC as FITS Calibrator's computer opens it; null = it can't reach it.</summary>
+        public string? AsSeenThere(string folder) => RemoteFolder(maps, folder);
 
         /// <summary>FITS Calibrators on the network that answer other computers.</summary>
         public async Task<IReadOnlyList<OrbitFound>> FindAsync(CancellationToken ct) {
@@ -118,7 +135,7 @@ namespace ArtTrail.LiveCalibration {
                            && peer.Supports(Calibration.EndSession, Calibration.Version1);
                 return Task.FromResult(all
                     ? new LinkOutcome(true, $"Connected to {peer.Describe()}. It offers live calibration sessions."
-                        + (Remote && !maps.Any(m => m.Here.Trim().Length > 0 && m.There.Trim().Length > 0) ? " Next, fill in Folders on both computers." : ""))
+                        )
                     : new LinkOutcome(false, $"Connected to {peer.Describe()}, but it does not offer live calibration sessions. It may need updating."));
             });
 
