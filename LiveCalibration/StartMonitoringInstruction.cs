@@ -53,6 +53,8 @@ namespace ArtTrail.LiveCalibration {
         /// <summary>The computer that session is on. The setting may have changed since.</summary>
         internal string? SessionComputer { get; private set; }
         internal DateTime StartedUtc { get; private set; }
+        /// <summary>Computer, name and folders the open session was started with.</summary>
+        private string? sessionKey;
 
         /// <summary>Shown under the Watch folder box: what will actually be watched.</summary>
         public string WatchFolderHint {
@@ -84,33 +86,46 @@ namespace ArtTrail.LiveCalibration {
         }
 
         public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
-            // Run again (a loop, or a re-run after End could not reach FITS Calibrator) while a session is still
-            // open: end that one first so two sessions don't calibrate the same folder. If this end fails too,
-            // startWatch still won't open a second session on the same folders - it returns the open one.
-            if (!string.IsNullOrEmpty(SessionId)) {
-                string previous = SessionId!;
-                var ended = await NewLink(SessionComputer).EndSessionAsync(previous, token).ConfigureAwait(false);
-                Logger.Info($"LiveCalibration: {Name}: ending the previous session {previous} before starting again: {ended.Message}");
-            }
-            SessionId = null;
             RaisePropertyChanged(nameof(WatchFolderHint));
             string target = TargetName();
             string name = string.IsNullOrEmpty(target) ? (Parent?.Name ?? "NINA sequence") : target;
-
-            string watch;
+            string? watch = null, watchError = null;
             try {
                 watch = string.IsNullOrWhiteSpace(WatchFolder) ? DefaultWatchFolder(target) : WatchFolder.Trim();
             } catch (Exception ex) {
-                Finish(progress, false, "Watch folder: " + ex.Message);
+                watchError = ex.Message;
+            }
+            var link = NewLink();
+            string output = OutputFolder.Trim();
+            string key = string.Join("\n", link.Computer, name, watch ?? "", output);
+
+            // Run again while a session is still open (Start inside a loop, or a re-run after End could not reach
+            // FITS Calibrator). Same computer, target and folders: leave the session running. startWatch returns
+            // the open session, or opens a new one if FITS Calibrator has closed it or its setup has changed.
+            // Anything else changed: end the old session first, so two sessions don't calibrate the same folder.
+            if (!string.IsNullOrEmpty(SessionId)) {
+                string previous = SessionId!;
+                if (watch != null && key == sessionKey) {
+                    Logger.Info($"LiveCalibration: {Name}: run again with the same folders, so session {previous} is kept going.");
+                } else {
+                    var ended = await NewLink(SessionComputer).EndSessionAsync(previous, token).ConfigureAwait(false);
+                    Logger.Info($"LiveCalibration: {Name}: ending the previous session {previous} before starting again: {ended.Message}");
+                }
+            }
+            SessionId = null;
+            sessionKey = null;
+
+            if (watch == null) {
+                Finish(progress, false, "Watch folder: " + watchError);
                 return;
             }
 
             progress?.Report(new ApplicationStatus { Status = "Asking FITS Calibrator to watch " + watch, Source = Name });
-            var link = NewLink();
-            var o = await link.StartWatchAsync(name, watch, OutputFolder.Trim(), token).ConfigureAwait(false);
+            var o = await link.StartWatchAsync(name, watch, output, token).ConfigureAwait(false);
             if (o.Ok) {
                 SessionId = o.SessionId;
                 SessionComputer = link.Computer;
+                sessionKey = key;
                 StartedUtc = DateTime.UtcNow;
             }
             Finish(progress, o.Ok, o.Message);
