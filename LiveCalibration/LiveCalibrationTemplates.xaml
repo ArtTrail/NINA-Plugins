@@ -5,16 +5,22 @@
     xmlns:local="clr-namespace:ArtTrail.LiveCalibration"
     xmlns:nina="clr-namespace:NINA.View.Sequencer;assembly=NINA.Sequencer">
 
-    <!--  Result line under each instruction: orange when the last run reported a problem.  -->
+    <!--  Good / not good. Mid tones that read on NINA's dark and light themes; the text also starts with ✓ or ✗.  -->
+    <SolidColorBrush x:Key="LiveCalGood" Color="#FF4CAF50" />
+    <SolidColorBrush x:Key="LiveCalBad" Color="#FFEF5350" />
+
+    <!--  Result line under each instruction: green with ✓ when it worked, red with ✗ when not.  -->
     <Style x:Key="LiveCalResult" TargetType="TextBlock">
         <Setter Property="TextWrapping" Value="Wrap" />
         <Setter Property="Margin" Value="0,4,0,0" />
         <Setter Property="MaxWidth" Value="900" />
         <Setter Property="HorizontalAlignment" Value="Left" />
+        <Setter Property="FontSize" Value="14" />
         <Setter Property="Text" Value="{Binding LastResult}" />
+        <Setter Property="Foreground" Value="{StaticResource LiveCalGood}" />
         <Style.Triggers>
             <DataTrigger Binding="{Binding LastOk}" Value="False">
-                <Setter Property="Foreground" Value="#FFFF9628" />
+                <Setter Property="Foreground" Value="{StaticResource LiveCalBad}" />
                 <Setter Property="FontWeight" Value="SemiBold" />
             </DataTrigger>
             <DataTrigger Binding="{Binding LastResult}" Value="">
@@ -179,7 +185,21 @@
                 <Button Content="Test connection" Command="{Binding TestConnectionCommand}" Padding="14,3"
                         ToolTip="Check that FITS Calibrator answers on Orbit and offers live calibration sessions. Starts it if the setting above is on." />
             </StackPanel>
-            <TextBlock Text="{Binding TestResult}" TextWrapping="Wrap" MaxWidth="700" HorizontalAlignment="Left" Margin="0,6,0,0" />
+            <TextBlock Text="{Binding TestResult}" TextWrapping="Wrap" MaxWidth="700" HorizontalAlignment="Left" Margin="0,6,0,0" FontSize="14">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding TestOk}" Value="True">
+                                <Setter Property="Foreground" Value="{StaticResource LiveCalGood}" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding TestOk}" Value="False">
+                                <Setter Property="Foreground" Value="{StaticResource LiveCalBad}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
         </StackPanel>
     </DataTemplate>
 

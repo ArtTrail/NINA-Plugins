@@ -46,15 +46,21 @@ namespace ArtTrail.LiveCalibration {
         private string testResult = "";
         public string TestResult { get => testResult; private set { testResult = value; Raise(); } }
 
+        private bool? testOk;
+        /// <summary>Colour of the Test connection result: true green, false red, null (testing, or none) plain.</summary>
+        public bool? TestOk { get => testOk; private set { testOk = value; Raise(); } }
+
         private bool testing;
         public ICommand TestConnectionCommand => _test ??= new RelayCommand(async () => {
             if (testing) { return; }
             testing = true;
+            TestOk = null;
             TestResult = "Testing...";
             try {
                 var link = S.NewLink();
                 var o = await Task.Run(() => link.TestAsync(CancellationToken.None));
-                TestResult = o.Message;
+                TestOk = o.Ok;
+                TestResult = (o.Ok ? "✓ " : "✗ ") + o.Message;
             } finally {
                 testing = false;
             }
@@ -69,7 +75,7 @@ namespace ArtTrail.LiveCalibration {
 
         public Place? SelectedPlace {
             get => Places.FirstOrDefault(p => p.Fingerprint == S.Computer);
-            set { if (value == null || loading) { return; } S.Computer = value.Fingerprint; Raise(); Raise(nameof(IsRemote)); Raise(nameof(IsLocal)); TestResult = ""; }
+            set { if (value == null || loading) { return; } S.Computer = value.Fingerprint; Raise(); Raise(nameof(IsRemote)); Raise(nameof(IsLocal)); TestOk = null; TestResult = ""; }
         }
         public bool IsRemote => S.Computer.Length > 0;
         public bool IsLocal => !IsRemote;

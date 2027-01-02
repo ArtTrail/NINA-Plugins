@@ -26,7 +26,7 @@ namespace ArtTrail.LiveCalibration {
         public string LastResult { get => lastResult; private set { lastResult = value; RaisePropertyChanged(); } }
 
         private bool lastOk = true;
-        /// <summary>False when the last run reported a problem (the block shows the line in orange).</summary>
+        /// <summary>False when the last run reported a problem (the block shows the line in red, with ✗).</summary>
         public bool LastOk { get => lastOk; private set { lastOk = value; RaisePropertyChanged(); } }
 
         /// <summary>The link with the current settings; <paramref name="computer"/>: to that computer, whatever is set now. Virtual so the test harness can supply its own.</summary>
@@ -36,7 +36,7 @@ namespace ArtTrail.LiveCalibration {
         protected void Finish(IProgress<ApplicationStatus>? progress, bool ok, string message) {
             string text = (ok ? "" : "Not done: ") + message;
             if (ok) { Logger.Info("LiveCalibration: " + text); } else { Logger.Warning("LiveCalibration: " + text); }
-            void Set() { LastResult = $"{DateTime.Now:HH:mm} {text}"; LastOk = ok; }
+            void Set() { LastOk = ok; LastResult = $"{(ok ? "✓" : "✗")} {DateTime.Now:HH:mm} {text}"; }
             var disp = Application.Current?.Dispatcher;
             if (disp != null && !disp.CheckAccess()) { disp.BeginInvoke((Action)Set); } else { Set(); }
             progress?.Report(new ApplicationStatus { Status = text, Source = Name });
