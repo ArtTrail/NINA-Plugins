@@ -29,6 +29,15 @@ namespace ArtTrail.LiveCalibration {
         /// <summary>False when the last run reported a problem (the block shows the line in red, with ✗).</summary>
         public bool LastOk { get => lastOk; private set { lastOk = value; RaisePropertyChanged(); } }
 
+        /// <summary>Sequence reset: the result line goes, so the block shows nothing until it runs again. An open
+        /// session is kept, so End can still end it.</summary>
+        public override void ResetProgress() {
+            base.ResetProgress();
+            void Clear() { LastOk = true; LastResult = ""; }
+            var disp = Application.Current?.Dispatcher;
+            if (disp != null && !disp.CheckAccess()) { disp.BeginInvoke((Action)Clear); } else { Clear(); }
+        }
+
         /// <summary>The link with the current settings; <paramref name="computer"/>: to that computer, whatever is set now. Virtual so the test harness can supply its own.</summary>
         protected virtual FitsCalibratorLink NewLink(string? computer = null) => new PluginSettings(profileService).NewLink(computer);
 

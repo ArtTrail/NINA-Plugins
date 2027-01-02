@@ -34,7 +34,7 @@ namespace ArtTrail.LiveCalibration {
         [JsonProperty]
         public string WatchFolder {
             get => watchFolder;
-            set { watchFolder = value ?? ""; RaisePropertyChanged(); RaisePropertyChanged(nameof(WatchFolderHint)); }
+            set { watchFolder = value ?? ""; RaisePropertyChanged(); RaisePropertyChanged(nameof(WatchFolderHint)); RaisePropertyChanged(nameof(WatchFolderHintBad)); }
         }
 
         private string outputFolder = "";
@@ -60,13 +60,16 @@ namespace ArtTrail.LiveCalibration {
         public string WatchFolderHint {
             get {
                 if (!string.IsNullOrWhiteSpace(WatchFolder)) { return ""; }
-                try { return "Blank = " + DefaultWatchFolder(TargetName()); } catch (Exception ex) { return "Blank: " + ex.Message; }
+                try { return "Blank = " + DefaultWatchFolder(TargetName()); } catch (Exception ex) { return "✗ Blank: " + ex.Message; }
             }
         }
 
+        /// <summary>The hint is a problem (Blank can't work here): shown in red.</summary>
+        public bool WatchFolderHintBad => WatchFolderHint.StartsWith("✗", StringComparison.Ordinal);
+
         public override void AfterParentChanged() {
             base.AfterParentChanged();
-            RaisePropertyChanged(nameof(WatchFolderHint));
+            RaisePropertyChanged(nameof(WatchFolderHint)); RaisePropertyChanged(nameof(WatchFolderHintBad));
         }
 
         private string TargetName() {
@@ -86,7 +89,7 @@ namespace ArtTrail.LiveCalibration {
         }
 
         public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
-            RaisePropertyChanged(nameof(WatchFolderHint));
+            RaisePropertyChanged(nameof(WatchFolderHint)); RaisePropertyChanged(nameof(WatchFolderHintBad));
             string target = TargetName();
             string name = string.IsNullOrEmpty(target) ? (Parent?.Name ?? "NINA sequence") : target;
             string? watch = null, watchError = null;

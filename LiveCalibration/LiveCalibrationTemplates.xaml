@@ -63,7 +63,20 @@
                         <Button Grid.Row="0" Grid.Column="2" Margin="6,2,0,2" Padding="10,2" MinWidth="70" VerticalAlignment="Center"
                                 Content="Browse" Command="{Binding BrowseWatchFolderCommand}"
                                 ToolTip="Pick the folder to watch. Opens at the folder above, or at the one a blank box would use." />
-                        <TextBlock Grid.Row="1" Grid.Column="1" Margin="8,0,0,2" Opacity="0.8" TextWrapping="Wrap" Text="{Binding WatchFolderHint}" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" Margin="8,0,0,2" TextWrapping="Wrap" Text="{Binding WatchFolderHint}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Opacity" Value="0.8" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding WatchFolderHintBad}" Value="True">
+                                            <Setter Property="Opacity" Value="1" />
+                                            <Setter Property="Foreground" Value="{StaticResource LiveCalBad}" />
+                                            <Setter Property="FontWeight" Value="SemiBold" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
                         <TextBlock Grid.Row="2" VerticalAlignment="Center" Text="Output folder"
                                    ToolTip="Where FITS Calibrator writes this target's calibrated frames. Leave blank to use FITS Calibrator's live output folder, set in FITS Calibrator. If FITS Calibrator is on another computer, a folder typed here is read as that computer sees it." />
                         <TextBox Grid.Row="2" Grid.Column="1" Margin="8,2,0,2" VerticalAlignment="Center"
